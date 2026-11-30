@@ -181,7 +181,7 @@ final class LayerworksUITests: XCTestCase {
     }
 
     /// Build step 4b (Blueprint 049–052): Fill Layer, Pen squares, Eraser brush, Paint Bucket
-    /// pour and Eyedropper — each result lands on a new layer, original hidden.
+    /// pour and Eyedropper — each result changes the selected layer in place (his ruling 2026-11-30).
     @MainActor
     func testDrawingTools() throws {
         let app = XCUIApplication()
@@ -201,24 +201,27 @@ final class LayerworksUITests: XCTestCase {
         app.buttons["Fill Layer"].firstMatch.click()
         XCTAssertEqual(status.value as? String, "Filled the layer")
 
-        // Pen on Layer 1: one stroke = one new layer, "Layer 1 (Pixel 1)".
+        // Pen on Layer 1: the stroke lands on Layer 1 itself, no new layer.
         app.buttons["Layer 1"].firstMatch.click()
         app.buttons["Pen"].firstMatch.click()
         // REM: XCUITest drags do not reach SwiftUI's DragGesture on the Mac (clicks do), so the
         // robot draws with clicks: one click = one square / one eraser dab, same code path.
         canvas.click()
-        XCTAssertTrue(app.buttons["Layer 1 (Pixel 1)"].firstMatch.waitForExistence(timeout: 5), "a pen stroke forks a layer")
-        XCTAssertTrue(app.buttons["Show Layer 1"].firstMatch.exists, "the original is hidden")
+        XCTAssertTrue(waitFor(app.menuItems["Undo Pen / Pixels"].firstMatch), "the pen stroke is a History step")
+        XCTAssertTrue(editedInPlace(app, "Layer 1"), "a pen stroke changes the layer in place")
+        XCTAssertFalse(app.buttons["Show Layer 1"].firstMatch.exists, "the layer stays visible")
 
         // Eraser brush across the squares.
         app.buttons["Eraser"].firstMatch.click()
         canvas.click()
-        XCTAssertTrue(app.buttons["Layer 1 (Erase 1)"].firstMatch.waitForExistence(timeout: 5), "erasing forks a layer")
+        XCTAssertTrue(waitFor(app.menuItems["Undo Eraser"].firstMatch), "erasing is a History step")
+        XCTAssertTrue(editedInPlace(app, "Layer 1"), "erasing changes the layer in place")
 
         // Paint Bucket pour.
         app.buttons["Paint Bucket"].firstMatch.click()
         canvas.click()
-        XCTAssertTrue(app.buttons["Layer 1 (Fill 1)"].firstMatch.waitForExistence(timeout: 5), "a pour forks a layer")
+        XCTAssertTrue(waitFor(app.menuItems["Undo Paint Bucket"].firstMatch), "the pour is a History step")
+        XCTAssertTrue(editedInPlace(app, "Layer 1"), "a pour changes the layer in place")
 
         // Eyedropper picks a color into the palette.
         app.buttons["Eyedropper"].firstMatch.click()
@@ -227,7 +230,7 @@ final class LayerworksUITests: XCTestCase {
 
         // Every step is in History, and Undo takes the pour back.
         app.typeKey("z", modifierFlags: .command)
-        XCTAssertFalse(app.buttons["Layer 1 (Fill 1)"].firstMatch.waitForExistence(timeout: 2), "Undo removes the pour")
+        XCTAssertTrue(waitFor(app.menuItems["Redo Paint Bucket"].firstMatch), "Undo takes the pour back")
         #endif
     }
 
@@ -273,8 +276,8 @@ final class LayerworksUITests: XCTestCase {
         #endif
     }
 
-    /// Build step 4d1 (Blueprint 045): Move by typed position, Done keeps it on a new layer with
-    /// the original hidden, Undo steps back, Crop makes a "(Crop 1)" layer, leaving the tool commits.
+    /// Build step 4d1 (Blueprint 045): Move by typed position, Done moves the layer in place,
+    /// Undo steps back, Crop changes the layer in place, leaving the tool commits.
     @MainActor
     func testMoveAndCrop() throws {
         let app = XCUIApplication()
@@ -298,10 +301,10 @@ final class LayerworksUITests: XCTestCase {
         x.typeText("10\t")
         app.typeKey(.return, modifierFlags: [])
         XCTAssertTrue((status.value as? String ?? "").hasPrefix("Moved “Hi” to 10,"), "Done keeps the move: \(status.value ?? "")")
-        XCTAssertTrue(app.buttons["Show Hi"].firstMatch.exists, "the original stays underneath, hidden")
+        XCTAssertTrue(editedInPlace(app, "Hi"), "Move changes the layer in place")
         app.descendants(matching: .any)["Canvas picture"].firstMatch.click()
         app.typeKey("z", modifierFlags: .command)
-        XCTAssertFalse(app.buttons["Show Hi"].firstMatch.waitForExistence(timeout: 2), "Undo takes the move back")
+        XCTAssertTrue(waitFor(app.menuItems["Redo Move"].firstMatch), "Undo takes the move back")
 
         app.buttons["Nudge Right"].firstMatch.click()
         app.buttons["Palette"].firstMatch.click()
@@ -310,7 +313,8 @@ final class LayerworksUITests: XCTestCase {
         app.buttons["Move"].firstMatch.click()
         app.radioButtons["Crop"].firstMatch.click()
         app.buttons["Apply Crop"].firstMatch.click()
-        XCTAssertTrue(app.buttons["Hi (Crop 1)"].firstMatch.waitForExistence(timeout: 5), "Apply Crop makes a new layer")
+        XCTAssertTrue(waitFor(app.menuItems["Undo Crop"].firstMatch), "Apply Crop is a History step")
+        XCTAssertTrue(editedInPlace(app, "Hi"), "Apply Crop changes the layer in place")
         #endif
     }
 
@@ -340,7 +344,8 @@ final class LayerworksUITests: XCTestCase {
         XCTAssertTrue(app.buttons["Pasted"].firstMatch.waitForExistence(timeout: 5), "Paste makes a new layer")
         app.buttons["Hi"].firstMatch.click()
         app.buttons["Clear"].firstMatch.click()
-        XCTAssertTrue(app.buttons["Hi (Clear 1)"].firstMatch.waitForExistence(timeout: 5), "Clear works on a new layer")
+        XCTAssertTrue(waitFor(app.menuItems["Undo Clear Selection"].firstMatch), "Clear is a History step")
+        XCTAssertTrue(editedInPlace(app, "Hi"), "Clear changes the layer in place")
 
         app.buttons["Mask"].firstMatch.click()
         app.buttons["Add Mask"].firstMatch.click()
@@ -358,14 +363,14 @@ final class LayerworksUITests: XCTestCase {
         app.buttons["Pen"].firstMatch.click()
         let canvas = any["Canvas picture"].firstMatch
         canvas.click()
-        XCTAssertTrue(app.buttons["Layer 1 (Pixel 1)"].firstMatch.waitForExistence(timeout: 5))
+        XCTAssertTrue(waitFor(app.menuItems["Undo Pen / Pixels"].firstMatch))
         app.buttons["Magic Lasso"].firstMatch.click()
         canvas.click()
-        XCTAssertTrue(app.buttons["Layer 1 (Lasso 1)"].firstMatch.waitForExistence(timeout: 5), "the first clear starts one layer")
+        XCTAssertTrue(waitFor(status, "Cleared an area"), "the first clear")
         sleep(1)   // two canvas clicks this close can read as a double-click
         canvas.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.2)).click()
         XCTAssertTrue(waitFor(status, "Cleared another area"), "a second clear on a different area")
-        XCTAssertFalse(app.buttons["Layer 1 (Lasso 2)"].exists, "later clears land on the same layer")
+        XCTAssertTrue(editedInPlace(app, "Layer 1"), "every clear lands on the layer itself")
         app.radioButtons["History"].firstMatch.click()
         XCTAssertEqual(any.matching(identifier: "History step Magic Lasso").count, 2, "each clear is its own History step")
         #endif
@@ -395,20 +400,21 @@ final class LayerworksUITests: XCTestCase {
         }
         choose("Translucent")
         app.buttons["Apply"].firstMatch.click()
-        XCTAssertTrue(app.buttons["Hi (Translucent 1)"].firstMatch.waitForExistence(timeout: 5))
+        XCTAssertTrue(waitFor(app.menuItems["Undo Translucent"].firstMatch))
         choose("Glow")
         app.buttons["Apply"].firstMatch.click()
-        XCTAssertTrue(app.buttons["Hi (Glow 1)"].firstMatch.waitForExistence(timeout: 10))
+        XCTAssertTrue(waitFor(app.menuItems["Undo Glow"].firstMatch, timeout: 10))
         choose("Blend")
         app.buttons["Apply"].firstMatch.click()
-        XCTAssertTrue(app.buttons["Hi (Blend 1)"].firstMatch.waitForExistence(timeout: 5))
+        XCTAssertTrue(waitFor(app.menuItems["Undo Blend"].firstMatch))
+        XCTAssertTrue(editedInPlace(app, "Hi"), "layer effects change the layer in place")
 
         app.buttons["Layer 1"].firstMatch.click()
         choose("Gradient")
         app.buttons["Apply"].firstMatch.click()
-        XCTAssertTrue(app.buttons["Layer 1 (Gradient 1)"].firstMatch.waitForExistence(timeout: 5), "Gradient fills an empty layer")
+        XCTAssertTrue(waitFor(app.menuItems["Undo Gradient"].firstMatch), "Gradient fills an empty layer")
 
-        app.buttons["Hi (Blend 1)"].firstMatch.click()
+        app.buttons["Hi"].firstMatch.click()
         app.buttons["Remove Background"].firstMatch.click()   // the tool
         app.buttons.matching(identifier: "Remove Background").element(boundBy: 1).click()   // the command in its panel
         let said = status.value as? String ?? ""
@@ -446,18 +452,18 @@ final class LayerworksUITests: XCTestCase {
         app.menuItems["Adjustments"].click()
         app.menuItems["Levels…"].click()
         app.buttons["Apply"].firstMatch.click()
-        XCTAssertTrue(app.buttons["Hi (Levels 1)"].firstMatch.waitForExistence(timeout: 10), "Image ▸ Adjustments ▸ Levels…")
+        XCTAssertTrue(waitFor(app.menuItems["Undo Levels"].firstMatch, timeout: 10), "Image ▸ Adjustments ▸ Levels…")
 
         app.popUpButtons["Adjustment"].firstMatch.click()
         app.menuItems["Flip"].firstMatch.click()
         app.buttons["Flip Horizontal"].firstMatch.click()
         app.buttons["Apply"].firstMatch.click()
-        XCTAssertTrue(app.buttons["Hi (Flip 1)"].firstMatch.waitForExistence(timeout: 10))
+        XCTAssertTrue(waitFor(app.menuItems["Undo Flip"].firstMatch, timeout: 10))
 
         app.menuBars.menuBarItems["Filter"].click()
         app.menuItems["Liquify…"].click()
         any["Canvas picture"].firstMatch.click()
-        XCTAssertTrue(app.buttons["Hi (Liquify 1)"].firstMatch.waitForExistence(timeout: 10), "Liquify bends where you click")
+        XCTAssertTrue(waitFor(app.menuItems["Undo Liquify"].firstMatch, timeout: 10), "Liquify bends where you click")
 
         app.buttons["Image Playground"].firstMatch.click()
         XCTAssertTrue(any.matching(NSPredicate(format: "label BEGINSWITH %@ OR value BEGINSWITH %@", "Image Playground", "Image Playground")).count > 1,
@@ -715,6 +721,18 @@ private func text(_ element: XCUIElement) -> String {
 /// The inspector's open/closed state is remembered between launches (his rule), so a test
 /// that needs it opens it first.
 @MainActor
+/// His ruling 2026-11-30: tools change the selected layer itself. The layer is still listed and
+/// no "<name> (Tool N)" copy appeared above it.
+private func editedInPlace(_ app: XCUIApplication, _ name: String) -> Bool {
+    app.buttons[name].firstMatch.exists &&
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "\(name) (")).count == 0
+}
+
+/// Waits for an element (for example an Edit-menu Undo item naming the last step).
+private func waitFor(_ element: XCUIElement, timeout: TimeInterval = 5) -> Bool {
+    element.waitForExistence(timeout: timeout)
+}
+
 private func showInspector(_ app: XCUIApplication) {
     #if os(macOS)
     let show = app.buttons["Show Inspector"].firstMatch

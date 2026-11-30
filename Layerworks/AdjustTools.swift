@@ -196,7 +196,7 @@ struct AdjustToolView: View {
         guard let id = editor.selectedLayer, let b = result() else { return }
         document.preview = nil
         let name = editor.adjustment == .flip ? "Flip" : editor.adjustment.rawValue
-        if let new = document.fork(id, into: b, label: name, title: name, undoManager: undoManager) {
+        if let new = document.applyResult(id, into: b, title: name, undoManager: undoManager) {
             editor.selectedLayer = new
             editor.status = "Applied \(name)"
         }

@@ -219,7 +219,7 @@ enum CommandMode {
             guard let layer = top(d), let b = d.bitmap(of: layer.id) else { return no("there is no picture layer") }
             let (count, cutout) = Effects.liftSubjects(b, keep: nil)
             guard let cutout, count > 0 else { return no("no subject found in \(layer.name)") }
-            _ = d.fork(layer.id, into: cutout, label: "Cutout", title: "Remove Background", undoManager: nil)
+            _ = d.applyResult(layer.id, into: cutout, title: "Remove Background", undoManager: nil)
             return ok(count > 1 ? "kept all \(count) subjects" : "background removed")
 
         case "magicErase":
@@ -228,7 +228,7 @@ enum CommandMode {
             guard let layer = top(d), var b = d.bitmap(of: layer.id) else { return no("there is no picture layer") }
             let tolerance = min(max(step.tolerance ?? 24, 0), 100) / 100 * 0.5   // the panel's slider runs 0–0.5
             b.clear(b.colorMatch(target, tolerance: tolerance))
-            _ = d.fork(layer.id, into: b, label: "Erase", title: "Eraser", undoManager: nil)
+            _ = d.applyResult(layer.id, into: b, title: "Eraser", undoManager: nil)
             return ok("erased \(hex) at tolerance \(Int(step.tolerance ?? 24))")
 
         case "merge":

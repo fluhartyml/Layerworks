@@ -135,7 +135,7 @@ struct EraserToolView: View {
                     guard let id = editor.selectedLayer, let hex = editor.magicColor,
                           let target = RGBA(hex: hex), var b = document.bitmap(of: id) else { return }
                     b.clear(b.colorMatch(target, tolerance: tolerance))
-                    if let new = document.fork(id, into: b, label: "Erase", title: "Eraser", undoManager: undoManager) {
+                    if let new = document.applyResult(id, into: b, title: "Eraser", undoManager: undoManager) {
                         editor.selectedLayer = new
                         editor.status = "Erased \(hex)"
                     }
@@ -275,7 +275,7 @@ struct CanvasInteraction: View {
             guard var b = document.bitmap(of: id), b.contains(x, y),
                   let c = RGBA(hex: editor.color(in: document)) else { return }
             b.fill(b.region(from: x, y, tolerance: bucketTolerance), with: c)
-            select(document.fork(id, into: b, label: "Fill", title: "Paint Bucket", undoManager: undoManager),
+            select(document.applyResult(id, into: b, title: "Paint Bucket", undoManager: undoManager),
                    "Poured \(c.hex)")
             preview = nil
         case .pen:
@@ -293,7 +293,7 @@ struct CanvasInteraction: View {
                     }
                 }
             }
-            select(document.fork(id, into: b, label: "Pixel", title: "Pen / Pixels", undoManager: undoManager),
+            select(document.applyResult(id, into: b, title: "Pen / Pixels", undoManager: undoManager),
                    "\(erase ? "Erased" : "Drew") \(cells.count) square\(cells.count == 1 ? "" : "s")")
         case .eraser:
             if eraserMode == .magic {
@@ -311,36 +311,30 @@ struct CanvasInteraction: View {
                 ctx.translateBy(x: 0, y: rect.height); ctx.scaleBy(x: 1, y: -1)
                 ctx.addPath(path); ctx.setBlendMode(.clear); ctx.fillPath()
             }
-            select(document.fork(id, into: b, label: "Erase", title: "Eraser", undoManager: undoManager), "Erased")
+            select(document.applyResult(id, into: b, title: "Eraser", undoManager: undoManager), "Erased")
         case .eyedropper:
             pickColor(x, y)
         case .adjust where editor.adjustment == .liquify:
-            // 059 Liquify: each touch bends the picture there, its own History step, all on one
-            // new layer (original hidden) — the same run rule as the Magic Lasso.
+            // 059 Liquify: each touch bends the picture there, in place, its own History step.
             guard let b = document.bitmap(of: id), b.contains(x, y),
                   let out = Adjust.liquify(b, at: CGPoint(x: x, y: y), mode: liquifyMode,
                                            radius: liquifyRadius, strength: liquifyStrength) else { return }
-            if editor.lassoLayer == id {
-                document.replacePicture(id, with: out, title: "Liquify", undoManager: undoManager)
-                editor.status = "Liquified again"
-            } else if let new = document.fork(id, into: out, label: "Liquify", title: "Liquify", undoManager: undoManager) {
-                editor.lassoLayer = new
-                select(new, "Liquified")
-            }
+            let again = editor.lassoLayer == id
+            document.applyResult(id, into: out, title: "Liquify", undoManager: undoManager)
+            editor.lassoLayer = id
+            select(id, again ? "Liquified again" : "Liquified")
         case .lasso:
-            // 056: the first clear starts one new layer (original hidden); later clears in the
-            // same run land on it, each its own History step.
+            // 056: each clear changes the layer in place, its own History step.
             guard let before = document.bitmap(of: id), before.contains(x, y) else { return }
             var b = before
             b.clear(b.region(from: x, y, tolerance: lassoTolerance))
             if b.pixels == before.pixels {
                 editor.status = "Nothing left to clear there"
-            } else if editor.lassoLayer == id {
-                document.replacePicture(id, with: b, title: "Magic Lasso", undoManager: undoManager)
-                editor.status = "Cleared another area"
-            } else if let new = document.fork(id, into: b, label: "Lasso", title: "Magic Lasso", undoManager: undoManager) {
-                editor.lassoLayer = new
-                select(new, "Cleared an area")
+            } else {
+                let again = editor.lassoLayer == id
+                document.applyResult(id, into: b, title: "Magic Lasso", undoManager: undoManager)
+                editor.lassoLayer = id
+                select(id, again ? "Cleared another area" : "Cleared an area")
             }
             preview = nil
             hoverPixel = nil

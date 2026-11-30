@@ -288,45 +288,49 @@ final class LayerworksDocument: ReferenceFileDocument {
         undoManager?.setActionName("Palette")
     }
 
-    // MARK: Tool results (Blueprint 004: new layer, original hidden)
+    // MARK: Tool results — edit in place (his ruling 2026-11-30)
 
-    /// Puts a tool's result on a NEW layer above the edited one and hides the original, so
-    /// nothing is ever destroyed. The new layer is named in sequence: "Foreground (Pixel 2)".
-    /// REM: the Light / Dark floors stay visible under a result — they are the icon's backing
-    /// and an Icon Set export reads them by role; the result is ordinary content above them.
+    // REM: HIS WORD 2026-11-30 16:2x: "okay then the making new layers to be non destructive was
+    // only because command z as turned off" → "yes lock it in and build". The old Blueprint 004
+    // rule (result on a NEW layer, original hidden) existed only because ⌘Z was off in June
+    // ("with ⌘Z off, the new layer IS the undo"). ⌘Z now steps History (commit registers undo),
+    // so every tool changes the selected layer itself and Undo / History is the safety net.
+    // Flatten stays the one destructive step. The layer keeps its id, name, role (Light / Dark
+    // floors stay floors — an Icon Set export reads them by role), visibility, opacity, blend,
+    // link group and grid; the picture is baked at canvas size, so frame, turn, fill, text and
+    // symbol are cleared (they are now in the pixels).
+
+    /// Replaces a layer's picture with a tool's result, in place.
     @discardableResult
-    func fork(_ id: UUID, into bitmap: Bitmap, label: String, title: String,
-              undoManager: UndoManager?) -> UUID? {
+    func applyResult(_ id: UUID, into bitmap: Bitmap, title: String,
+                     undoManager: UndoManager?) -> UUID? {
         guard let i = layers.firstIndex(where: { $0.id == id }), let png = bitmap.png() else { return nil }
-        let original = layers[i]
-        let base = original.name.replacingOccurrences(of: #"\s*\([^()]*\)$"#, with: "",
-                                                      options: .regularExpression)
-        let used = Set(layers.map(\.name))
-        var n = 1
-        while used.contains("\(base) (\(label) \(n))") { n += 1 }
-        var result = Layer(name: "\(base) (\(label) \(n))", role: .content, image: store(png))
-        result.gridSize = original.gridSize
-        result.linkGroup = original.linkGroup
-        result.opacity = original.opacity
+        let key = store(png)
         commit(title, undoManager: undoManager) { list in
-            if !original.role.isBackground { list[i].isVisible = false }
-            list.insert(result, at: i + 1)
+            list[i].image = key
+            list[i].frame = nil
+            list[i].rotation = nil
+            list[i].fillHex = nil
+            list[i].text = nil
+            list[i].symbol = nil
         }
-        return result.id
+        return id
     }
 
-    /// Fill Layer (049): a floor or an empty layer takes the color as its fill; a layer that
-    /// already holds a picture gets a filled copy above it, original hidden.
+    /// Fill Layer (049): the whole layer becomes the color, in place — the selected layer
+    /// itself, never a new one (his ruling 2026-11-30).
     @discardableResult
     func fillLayer(_ id: UUID, hex: String, undoManager: UndoManager?) -> UUID? {
         guard let i = layers.firstIndex(where: { $0.id == id }) else { return nil }
-        if layers[i].image == nil {
-            commit("Fill Layer", undoManager: undoManager) { $0[i].fillHex = hex }
-            return id
+        commit("Fill Layer", undoManager: undoManager) { list in
+            list[i].fillHex = hex
+            list[i].image = nil
+            list[i].frame = nil
+            list[i].rotation = nil
+            list[i].text = nil
+            list[i].symbol = nil
         }
-        var b = Bitmap(width: manifest.canvasWidth, height: manifest.canvasHeight)
-        if let c = RGBA(hex: hex) { b.fill([Bool](repeating: true, count: b.width * b.height), with: c) }
-        return fork(id, into: b, label: "Fill", title: "Fill Layer", undoManager: undoManager)
+        return id
     }
 
     func setGridSize(_ id: UUID, _ size: Int, undoManager: UndoManager?) {

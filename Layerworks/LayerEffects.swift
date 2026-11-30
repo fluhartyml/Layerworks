@@ -139,24 +139,16 @@ nonisolated enum Effects {
 }
 
 extension LayerworksDocument {
-    /// A copy of the layer with changed settings (Translucent, Blend), above it; original hidden.
-    func forkCopy(_ id: UUID, label: String, title: String, undoManager: UndoManager?,
-                  _ change: (inout Layer) -> Void) -> UUID? {
+    /// A layer tool's result (shadow, opacity, blend …), changed on the layer itself, in place
+    /// (his ruling 2026-11-30 — see applyResult). Role, name and id stay.
+    @discardableResult
+    func applyEdit(_ id: UUID, title: String, undoManager: UndoManager?,
+                   _ change: (inout Layer) -> Void) -> UUID? {
         guard let i = layers.firstIndex(where: { $0.id == id }) else { return nil }
-        var copy = layers[i]
-        copy.id = UUID()
-        copy.role = .content
-        let base = copy.name.replacingOccurrences(of: #"\s*\([^()]*\)$"#, with: "", options: .regularExpression)
-        let used = Set(layers.map(\.name))
-        var n = 1
-        while used.contains("\(base) (\(label) \(n))") { n += 1 }
-        copy.name = "\(base) (\(label) \(n))"
-        change(&copy)
-        commit(title, undoManager: undoManager) { list in
-            if !list[i].role.isBackground { list[i].isVisible = false }
-            list.insert(copy, at: i + 1)
-        }
-        return copy.id
+        var edited = layers[i]
+        change(&edited)
+        commit(title, undoManager: undoManager) { $0[i] = edited }
+        return id
     }
 }
 
@@ -290,11 +282,11 @@ struct LayerToolView: View {
         let new: UUID?
         if let png {
             let key = document.store(png)
-            new = document.forkCopy(id, label: effect.rawValue, title: effect.rawValue, undoManager: undoManager) { c in
+            new = document.applyEdit(id, title: effect.rawValue, undoManager: undoManager) { c in
                 c.image = key; c.frame = l.frame; c.rotation = l.rotation; c.fillHex = l.fillHex
             }
         } else {
-            new = document.forkCopy(id, label: effect.rawValue, title: effect.rawValue, undoManager: undoManager) { c in
+            new = document.applyEdit(id, title: effect.rawValue, undoManager: undoManager) { c in
                 c.opacity = l.opacity; c.blendMode = l.blendMode
             }
         }
@@ -332,7 +324,7 @@ struct RemoveBackgroundView: View {
         subjects = count
         if keep == nil { self.keep = Set(1...max(count, 1)) }
         guard let cutout else { editor.status = "No subject found in this layer"; return }
-        if let new = document.fork(id, into: cutout, label: "Cutout", title: "Remove Background", undoManager: undoManager) {
+        if let new = document.applyResult(id, into: cutout, title: "Remove Background", undoManager: undoManager) {
             editor.selectedLayer = new
             editor.status = count > 1 ? "Kept \(keep?.count ?? count) of \(count) subjects" : "Background removed"
         }

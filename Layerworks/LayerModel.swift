@@ -54,8 +54,10 @@ nonisolated struct Layer: Identifiable, Codable, Equatable, Sendable {
     var symbol: SymbolContent?
 
     static func newPicture() -> [Layer] {
-        [Layer(name: "Light", role: .light),
-         Layer(name: "Dark", role: .dark),
+        // REM: HIS WORD 2026-11-30: "the background light and dark layers probably should have
+        // black and white layer fills already and both probably should have hidden eyeballs".
+        [Layer(name: "Light", role: .light, isVisible: false, fillHex: "#FFFFFF"),
+         Layer(name: "Dark", role: .dark, isVisible: false, fillHex: "#000000"),
          Layer(name: "Layer 1", role: .content)]
     }
 }

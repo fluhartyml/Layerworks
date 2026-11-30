@@ -45,14 +45,6 @@ extension LayerworksDocument {
         undoManager?.setActionName(mask == nil ? "Remove Mask" : "Mask")
     }
 
-    /// Replaces a layer's picture in place as one History step (056: the Magic Lasso's later clears).
-    func replacePicture(_ id: UUID, with bitmap: Bitmap, title: String, undoManager: UndoManager?) {
-        guard let png = bitmap.png() else { return }
-        let key = store(png)
-        commit(title, undoManager: undoManager) { list in
-            if let i = list.firstIndex(where: { $0.id == id }) { list[i].image = key; list[i].frame = nil }
-        }
-    }
 }
 
 /// Shape outlines in a unit square, for the mask overlay.
@@ -159,7 +151,7 @@ enum SelectionActions {
         }
     }
 
-    /// Delete clears inside the selection (on a new layer, original hidden).
+    /// Delete clears inside the selection, in place.
     static func clear(_ document: LayerworksDocument, _ editor: EditorState, _ undo: UndoManager?) {
         guard let id = editor.selectedLayer, let s = editor.selection, var b = document.bitmap(of: id) else {
             editor.status = "Select an area first"; return
@@ -167,7 +159,7 @@ enum SelectionActions {
         b.draw { ctx, rect in
             ctx.clear(CGRect(x: s.x, y: Int(rect.height) - s.y - s.height, width: s.width, height: s.height))
         }
-        if let new = document.fork(id, into: b, label: "Clear", title: "Clear Selection", undoManager: undo) {
+        if let new = document.applyResult(id, into: b, title: "Clear Selection", undoManager: undo) {
             editor.selectedLayer = new
             editor.status = "Cleared the selection"
         }

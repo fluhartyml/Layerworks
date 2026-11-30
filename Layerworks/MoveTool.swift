@@ -33,8 +33,8 @@ extension LayerworksDocument {
         layer.frame ?? PixelRect(x: 0, y: 0, width: manifest.canvasWidth, height: manifest.canvasHeight)
     }
 
-    /// Move / Transform result (045): a new layer with the new place, size and turn above the
-    /// original, which is hidden. Linked layers (036) move and resize with it.
+    /// Move / Transform result (045): the layer takes its new place, size and turn in place
+    /// (his ruling 2026-11-30 — see applyResult). Linked layers (036) move and resize with it.
     func transform(_ id: UUID, to frame: PixelRect, rotation: Double, undoManager: UndoManager?) -> UUID? {
         guard let i = layers.firstIndex(where: { $0.id == id }) else { return nil }
         let old = self.frame(of: layers[i])
@@ -44,25 +44,17 @@ extension LayerworksDocument {
                       width: max(1, Int(Double(f.width) * sx)), height: max(1, Int(Double(f.height) * sy)))
         }
         let group = layers[i].linkGroup
-        var newID: UUID?
         commit("Move", undoManager: undoManager) { list in
-            // Walk top to bottom so inserting above each layer keeps the indexes ahead valid.
-            for j in list.indices.reversed() where list[j].id == id || (group != nil && list[j].linkGroup == group) {
-                var copy = list[j]
-                copy.id = UUID()
-                copy.frame = list[j].id == id ? frame : moved(self.frame(of: list[j]))
-                copy.rotation = list[j].id == id ? (rotation == 0 ? nil : rotation) : list[j].rotation
-                copy.role = .content
-                if list[j].id == id { newID = copy.id }
-                if !list[j].role.isBackground { list[j].isVisible = false }
-                list.insert(copy, at: j + 1)
+            for j in list.indices where list[j].id == id || (group != nil && list[j].linkGroup == group) {
+                let isTarget = list[j].id == id
+                list[j].frame = isTarget ? frame : moved(self.frame(of: list[j]))
+                if isTarget { list[j].rotation = rotation == 0 ? nil : rotation }
             }
         }
-        return newID
+        return id
     }
 
-    /// Apply Crop (045): the picture inside the box (rectangle or oval) on a new layer, original
-    /// hidden.
+    /// Apply Crop (045): only the picture inside the box (rectangle or oval) stays, in place.
     func crop(_ id: UUID, to box: PixelRect, shape: CropShape, undoManager: UndoManager?) -> UUID? {
         guard let source = bitmap(of: id) else { return nil }
         var b = Bitmap(width: source.width, height: source.height)
@@ -74,7 +66,7 @@ extension LayerworksDocument {
             ctx.clip()
             ctx.draw(picture, in: rect)
         }
-        return fork(id, into: b, label: "Crop", title: "Crop", undoManager: undoManager)
+        return applyResult(id, into: b, title: "Crop", undoManager: undoManager)
     }
 }
 
