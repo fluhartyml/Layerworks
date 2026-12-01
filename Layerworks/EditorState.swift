@@ -60,6 +60,11 @@ final class EditorState: ObservableObject {
     var viewport: CGSize = .zero
     /// Canvas size in pixels, kept current by the editor.
     var canvasSize: CGSize = CGSize(width: 1024, height: 1024)
+    /// REM: M3 (Grok 12-01, the Duo canvas was cut off) — a sticky "Fit", the way Preview and
+    /// Photos do it: while true, the canvas refits whenever its space changes (rotation, fold,
+    /// inspector, toolbars loading in). Any zoom the person makes turns it off; Fit to Window
+    /// turns it back on. Every picture opens fitted.
+    var isFitted = true
 
     static let minZoom: CGFloat = 1.0 / 16
     static let maxZoom: CGFloat = 32
@@ -86,7 +91,14 @@ final class EditorState: ObservableObject {
         set((viewport.width - 2 * Self.margin) / canvasSize.width, verb: "Fit width")
     }
 
-    /// Whole canvas in view; used when a picture first opens.
+    /// Fit to Window: the whole canvas in view, and it stays fitted as the space changes (M3).
+    func fit() {
+        isFitted = true
+        fitWhole()
+        status = "Fit to window at \(zoomText)"
+    }
+
+    /// Whole canvas in view; used when a picture opens and while the view is fitted.
     func fitWhole() {
         guard viewport.width > 0, viewport.height > 0,
               canvasSize.width > 0, canvasSize.height > 0 else { return }
@@ -97,7 +109,7 @@ final class EditorState: ObservableObject {
     }
 
     /// Pinch (iPad, trackpad) sets the zoom directly; the status line reports where it ended.
-    func pinch(to value: CGFloat) { zoom = clamp(value) }
+    func pinch(to value: CGFloat) { isFitted = false; zoom = clamp(value) }
     func pinchEnded() { status = "Zoomed to \(zoomText)" }
 
     func toggleFocusMode() {
@@ -109,6 +121,7 @@ final class EditorState: ObservableObject {
     static let margin: CGFloat = 16
 
     private func set(_ value: CGFloat, verb: String) {
+        isFitted = false
         zoom = clamp(value)
         status = "\(verb) to \(zoomText)"
     }

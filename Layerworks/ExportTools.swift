@@ -315,7 +315,11 @@ struct ExportSheet: View {
                 }
             }
         }
+        // REM: M2 (Grok 12-01) — a minimum size is for the Mac window only; on iPhone and iPad
+        // the system sizes the sheet, so nothing runs off a 390-pt screen.
+        #if os(macOS)
         .frame(minWidth: 420, minHeight: 320)
+        #endif
         .fileExporter(isPresented: $saving, document: file, contentType: format == .video ? codec.contentType : format.type,
                       defaultFilename: baseName) { result in
             switch result {

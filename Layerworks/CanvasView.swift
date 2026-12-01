@@ -18,7 +18,6 @@ struct CanvasView: View {
     @ObservedObject var editor: EditorState
     @Environment(\.undoManager) private var undoManager
     @State private var pinchBase: CGFloat?
-    @State private var didFirstFit = false
     #if os(macOS)
     @FocusState private var canvasFocused: Bool
     #endif
@@ -64,8 +63,8 @@ struct CanvasView: View {
             .onAppear { update(viewport: proxy.size) }
             .onChange(of: proxy.size) { _, size in update(viewport: size) }
         }
-        .onChange(of: document.manifest.canvasWidth) { _, _ in syncCanvasSize() }
-        .onChange(of: document.manifest.canvasHeight) { _, _ in syncCanvasSize() }
+        .onChange(of: document.manifest.canvasWidth) { _, _ in syncCanvasSize(); refitIfFitted() }
+        .onChange(of: document.manifest.canvasHeight) { _, _ in syncCanvasSize(); refitIfFitted() }
     }
 
     private var pixelWidth: CGFloat { CGFloat(max(document.manifest.canvasWidth, 1)) }
@@ -78,12 +77,15 @@ struct CanvasView: View {
     private func update(viewport: CGSize) {
         editor.viewport = viewport
         syncCanvasSize()
-        // REM: the first real size fits the whole picture in view; after that the zoom is the
-        // user's and a window resize never changes it.
-        if !didFirstFit, viewport.width > 0, viewport.height > 0 {
-            didFirstFit = true
-            editor.fitWhole()
-        }
+        refitIfFitted()
+    }
+
+    // REM: M3 (Grok 12-01) — the old code fitted ONCE, at the first size it saw, before the bars
+    // below the canvas loaded in; on the open Duo the picture was then cut off at the bottom and
+    // never refitted. Now it refits on every size change until the person zooms by hand.
+    private func refitIfFitted() {
+        guard editor.isFitted, editor.viewport.width > 0, editor.viewport.height > 0 else { return }
+        editor.fitWhole()
     }
 
     private var pinch: some Gesture {
@@ -148,12 +150,36 @@ struct Checkerboard: View {
     }
 }
 
+/// REM: M4 (Grok 12-01) — on a phone-sized space (either size class compact: iPhone, closed or
+/// landscape Duo) the preview sat over the work and read as a stray white square. There it has
+/// its own switch that starts OFF; the wide setting (Mac, iPad) still starts on. Both persist.
+@propertyWrapper
+struct PreviewVisibility: DynamicProperty {
+    @AppStorage("lw.preview.visible") private var wide = true
+    @AppStorage("lw.preview.visible.compact") private var compact = false
+    #if os(iOS)
+    @Environment(\.horizontalSizeClass) private var h
+    @Environment(\.verticalSizeClass) private var v
+    private var isCompact: Bool { h == .compact || v == .compact }
+    #else
+    private var isCompact: Bool { false }
+    #endif
+
+    var wrappedValue: Bool {
+        get { isCompact ? compact : wide }
+        nonmutating set { if isCompact { compact = newValue } else { wide = newValue } }
+    }
+    var projectedValue: Binding<Bool> {
+        Binding(get: { wrappedValue }, set: { wrappedValue = $0 })
+    }
+}
+
 /// Blueprint 029: the floating preview — a real-size copy of the picture (scaled down only when
 /// it would not fit), draggable to any corner. Its switch is in the Zoom panel; it stays where
 /// it was put across launches (his rule: every setting persists).
 struct FloatingPreview: View {
     @ObservedObject var document: LayerworksDocument
-    @AppStorage("lw.preview.visible") private var visible = true
+    @PreviewVisibility private var visible
     @AppStorage("lw.preview.corner") private var cornerRaw = Corner.bottomTrailing.rawValue
     @State private var drag: CGSize = .zero
 

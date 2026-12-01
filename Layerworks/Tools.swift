@@ -119,7 +119,27 @@ extension Tool {
         case .layer: "square.3.layers.3d.middle.filled"
         case .cutout: "person.and.background.dotted"
         case .adjust: "slider.horizontal.3"
-        case .camera: "camera"
+        case .camera: "photo.stack"
+        }
+    }
+
+    /// The symbol as shown: the capture tool turns into film.stack in Animation mode
+    /// (his confirmation 2026-12-01 15:26, via Grok).
+    func symbol(animating: Bool) -> String {
+        self == .camera && animating ? "film.stack" : symbol
+    }
+}
+
+/// A tool's icon: Text and Image keep their hand-drawn art (the hybrid strip); every other tool
+/// is its SF Symbol.
+struct ToolIcon: View {
+    let tool: Tool
+    @AppStorage("lw.cam.animate") private var animating = false
+    var body: some View {
+        if let asset = tool.asset {
+            Image(asset).resizable().scaledToFit()
+        } else {
+            Image(systemName: tool.symbol(animating: animating))
         }
     }
 }
@@ -165,12 +185,14 @@ struct ToolButton: View {
 
     private var chosen: Bool { editor.tool == tool }
 
+    @AppStorage("lw.cam.animate") private var animating = false
+
     /// Image Producer's tool image, or the SF Symbol it used for tools without one.
     @ViewBuilder private var icon: some View {
         if let asset = tool.asset {
             Image(asset).resizable().scaledToFit()
         } else {
-            Image(systemName: tool.symbol).resizable().scaledToFit().padding(4)
+            Image(systemName: tool.symbol(animating: animating)).resizable().scaledToFit().padding(4)
         }
     }
 
@@ -229,9 +251,6 @@ struct ToolInspector: View {
             case .text: TextToolView(document: document, editor: editor)
             case .symbol: SymbolToolView(document: document, editor: editor)
             case .image: ImageToolView(document: document, editor: editor)
-            }
-            Section {
-                Text(BuildStamp.line).font(.footnote).foregroundStyle(.secondary)
             }
         }
         .formStyle(.grouped)

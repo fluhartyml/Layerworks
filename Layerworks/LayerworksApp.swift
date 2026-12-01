@@ -33,6 +33,7 @@ struct LayerworksApp: App {
         .commands {
             #if os(macOS)
             SaveCommands()
+            AboutCommand()
             #endif
             ZoomCommands()
             HistoryCommands()
@@ -71,6 +72,7 @@ struct ZoomCommands: Commands {
                 .keyboardShortcut("0")
             Button("Fit Width") { editor?.fitWidth() }
                 .keyboardShortcut("9")
+            Button("Fit to Window") { editor?.fit() }
             Button(editor?.focusMode == true ? "Exit Canvas Focus" : "Canvas Focus") {
                 editor?.toggleFocusMode()
             }
@@ -81,6 +83,20 @@ struct ZoomCommands: Commands {
 }
 
 #if os(macOS)
+/// M5 (Grok 12-01): Apple's own About panel, with the commit under the version and build
+/// (his standing order: every build shows its commit number).
+struct AboutCommand: Commands {
+    var body: some Commands {
+        CommandGroup(replacing: .appInfo) {
+            Button("About Layerworks") {
+                NSApp.orderFrontStandardAboutPanel(options: [
+                    .credits: NSAttributedString(string: "Commit \(BuildStamp.commit) · built \(BuildStamp.built)")
+                ])
+            }
+        }
+    }
+}
+
 /// Blueprint 027 (kept on his 2026-10-11 word: "save as better be just save as and not require
 /// all those key combos"): Save As… sits in plain sight at ⇧⌘S and Duplicate is off the menu.
 /// Rename…, Move To… and Apple's Revert To items stay (Blueprint 003: Versions, not custom

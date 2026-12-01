@@ -430,7 +430,11 @@ struct StoryboardSheet: View {
                 }
             }
         }
+        // REM: M2 (Grok 12-01) — a minimum size is for the Mac window only; on iPhone and iPad
+        // the system sizes the sheet, so nothing runs off a 390-pt screen.
+        #if os(macOS)
         .frame(minWidth: 520, minHeight: 560)
+        #endif
         .fileImporter(isPresented: $addingSound, allowedContentTypes: [.audio], onCompletion: addSound)
         .onDisappear { job?.cancel(); player?.pause() }
     }

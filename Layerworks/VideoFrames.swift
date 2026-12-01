@@ -165,7 +165,11 @@ struct ImportVideoSheet: View {
                 }
             }
         }
+        // REM: M2 (Grok 12-01) — a minimum size is for the Mac window only; on iPhone and iPad
+        // the system sizes the sheet, so nothing runs off a 390-pt screen.
+        #if os(macOS)
         .frame(minWidth: 420, minHeight: 360)
+        #endif
         .fileImporter(isPresented: $choosing, allowedContentTypes: [.movie]) { result in
             guard case .success(let url) = result else { return }
             Task { await choose(url) }

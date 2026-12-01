@@ -17,8 +17,9 @@ import UniformTypeIdentifiers
 // canvas focus, floating preview, the status line and the canvas details. The two-row tool box
 // arrives with the tools (step 4) and Layers / History with the layer model (step 3).
 //
-// REM: Blueprint 030 — no About button on the toolbar: macOS already puts About Layerworks in
-// the app menu, and it shows the build number. Export and Share join the bar in step 6.
+// REM: Blueprint 030 — no About button on the Mac toolbar: macOS already puts About Layerworks in
+// the app menu, and it shows the build number. iPhone / iPad have no app menu, so since M5
+// (2026-12-01) their toolbar carries an About button. Export and Share join the bar in step 6.
 
 struct ContentView: View {
     @ObservedObject var document: LayerworksDocument
@@ -31,6 +32,7 @@ struct ContentView: View {
     // Simulator drag test: the stroke landed on the Layers list). On iPhone it starts closed and
     // opens as a half sheet with the canvas above still usable. Mac and iPad are unchanged.
     @AppStorage("lw.inspector.visible.phone") private var showInspectorPhone = false
+    @State private var showAbout = false
 
     private var isPhone: Bool {
         #if os(iOS)
@@ -63,12 +65,19 @@ struct ContentView: View {
                     }
                 }
             if !editor.focusMode {
-                Divider()
-                ToolBox(editor: editor)
-                Divider()
-                ZoomPanel(editor: editor)
-                Divider()
-                StatusLine(editor: editor)
+                if isPhone {
+                    // M6: on iPhone (the Duo included) the tools are in Apple's toolbar, and the
+                    // status shares the zoom row — one thin row under the canvas instead of four.
+                    Divider()
+                    ZoomPanel(editor: editor, showsStatus: true)
+                } else {
+                    Divider()
+                    ToolBox(editor: editor)
+                    Divider()
+                    ZoomPanel(editor: editor)
+                    Divider()
+                    StatusLine(editor: editor)
+                }
             }
         }
         .inspector(isPresented: inspectorBinding) {
@@ -102,7 +111,36 @@ struct ContentView: View {
                 .help(showInspector ? "Hide Inspector" : "Show Inspector")
                 .disabled(editor.focusMode)
             }
+            #if os(iOS)
+            // M5: the build and commit, one tap away (the Mac has Layerworks ▸ About).
+            ToolbarItem {
+                Button { showAbout = true } label: { Label("About Layerworks", systemImage: "info.circle") }
+            }
+            // REM: M6 (Grok 12-01; his 15:10 "why dont you ever follow apples human interface
+            // guidelines?") — on iPhone the tools live in Apple's bottom toolbar, each a labeled
+            // item, so the system lays them out: along the bottom in portrait, and on the SIDE on
+            // the iPhone Duo (HIG, Designing for iPhone Duo). This replaces the Oct 4 Image
+            // Producer ruling of a two-row tool box under the canvas, on iPhone only (his 11-21
+            // word: the HIG wins). iPad and Mac keep the two-row tool box.
+            if isPhone && !editor.focusMode {
+                ToolbarItemGroup(placement: .bottomBar) {
+                    ForEach(Tool.allCases) { tool in
+                        Toggle(isOn: Binding(get: { editor.tool == tool },
+                                             set: { on in
+                                                 guard on else { return }
+                                                 editor.tool = tool
+                                                 editor.status = "\(tool.title) tool"
+                                             })) {
+                            Label { Text(tool.title) } icon: { ToolIcon(tool: tool) }
+                        }
+                        .toggleStyle(.button)
+                        .accessibilityLabel(tool.accessibilityName)
+                    }
+                }
+            }
+            #endif
         }
+        .sheet(isPresented: $showAbout) { AboutSheet() }
         .focusedSceneObject(editor)
         .focusedSceneObject(document)
         // 074: the single-letter tool keys. The Tools menu shows them (Apple's key equivalents),
@@ -172,7 +210,9 @@ struct ContentView: View {
 /// fit width, canvas focus, and the floating-preview switch.
 struct ZoomPanel: View {
     @ObservedObject var editor: EditorState
-    @AppStorage("lw.preview.visible") private var previewVisible = true
+    /// iPhone: the status message rides in this row instead of a row of its own.
+    var showsStatus = false
+    @PreviewVisibility private var previewVisible
 
     var body: some View {
         HStack(spacing: 4) {
@@ -188,9 +228,18 @@ struct ZoomPanel: View {
                 .accessibilityHint("Returns to 100%")
             panelButton("Zoom In", "plus.magnifyingglass") { editor.zoomIn() }
             panelButton("Fit Width", "arrow.left.and.right") { editor.fitWidth() }
-            Spacer(minLength: 0)
+            panelButton("Fit to Window", "aspectratio") { editor.fit() }
+            if showsStatus {
+                StatusMessage(editor: editor)
+                    .font(.callout)
+                    .lineLimit(1)
+                    .frame(maxWidth: .infinity)
+            } else {
+                Spacer(minLength: 0)
+            }
+            // M4: not "pip" — to Apple users that means Picture in Picture.
             Toggle(isOn: $previewVisible) {
-                Label("Preview", systemImage: "pip")
+                Label("Preview", systemImage: "photo.on.rectangle")
             }
             .toggleStyle(.button)
             .frame(minHeight: 44)
@@ -217,31 +266,53 @@ struct ZoomPanel: View {
     }
 }
 
-/// Blueprint 029: the status line along the bottom reports every action. The build line sits
-/// at its right end (his standing order: every build shows its commit number).
+/// Blueprint 029: the status line along the bottom reports every action.
+/// REM: M5 (Grok 12-01, his yes 16:0x) — the build line moved off the editing screen. His
+/// standing order (every build shows its commit number) is kept one tap away: the Mac's
+/// Layerworks ▸ About Layerworks, and the About button on the iPhone / iPad toolbar.
 struct StatusLine: View {
     @ObservedObject var editor: EditorState
 
     var body: some View {
-        ViewThatFits(in: .horizontal) {
-            HStack {
-                message
-                Spacer(minLength: 12)
-                Text(BuildStamp.line).foregroundStyle(.secondary)
-            }
-            message.frame(maxWidth: .infinity, alignment: .leading)
-        }
-        .font(.callout)
-        .lineLimit(1)
-        .padding(.horizontal, 12)
-        .padding(.vertical, 6)
+        StatusMessage(editor: editor)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .font(.callout)
+            .lineLimit(1)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 6)
     }
+}
 
-    private var message: some View {
+struct StatusMessage: View {
+    @ObservedObject var editor: EditorState
+    var body: some View {
         Text(editor.status)
             .accessibilityIdentifier("Status")
             .accessibilityLabel("Status")
             .accessibilityValue(editor.status)
+    }
+}
+
+/// The About sheet on iPhone and iPad (M5): name, version, build and commit.
+struct AboutSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    LabeledContent("Version", value: BuildStamp.version)
+                    LabeledContent("Build", value: BuildStamp.buildNumber)
+                    LabeledContent("Commit", value: BuildStamp.commit)
+                    LabeledContent("Built", value: BuildStamp.built)
+                } header: { Text("Layerworks") }
+            }
+            .formStyle(.grouped)
+            .navigationTitle("About Layerworks")
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
+            }
+        }
+        .presentationDetents([.medium, .large])
     }
 }
 

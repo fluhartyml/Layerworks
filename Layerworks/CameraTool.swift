@@ -18,9 +18,11 @@ import UIKit
 // Animation mode: each capture is a frame … a move not captured is not kept. Onion skin shows the
 // last few frames. Play, speed, Loop, Exit preview. Frames between + Generate draws in-betweens.
 // Slow in + out eases motion." Each frame keeps its layers, so Generate moves the layers between
-// two frames (real in-betweens), not a cross-fade. "Use the system camera picker where the
-// platform already provides one": Apple's camera on iPhone / iPad; on the Mac, Apple's
-// File ▸ Import from iPhone.
+// two frames (real in-betweens), not a cross-fade.
+// REM: 2026-12-01 HIS WORD (via Grok, 15:21): this tool is NOT a hardware camera — it is the
+// capture, stop-motion and Lightbox tool. The iPhone / iPad "Take Photo…" button and its
+// UIImagePickerController (which would have crashed: no camera usage string) are removed. Its
+// tool icon is photo.stack, and film.stack in Animation mode (his confirmation 15:26).
 
 nonisolated struct AnimFrame: Codable, Equatable, Identifiable, Sendable {
     var id = UUID()
@@ -141,7 +143,6 @@ struct CameraToolView: View {
     @AppStorage("lw.cam.ease") private var ease = true
     @AppStorage("lw.cam.fps") private var fps = 8.0
     @AppStorage("lw.cam.loop") private var loop = true
-    @State private var takingPhoto = false
 
     var body: some View {
         Section {
@@ -156,24 +157,7 @@ struct CameraToolView: View {
                 Text("Capture stamps everything visible onto a new top layer and copies it for pasting (Messages and so on). Each capture replaces the previous copy.")
                     .font(.callout).foregroundStyle(.secondary)
             }
-            #if os(iOS)
-            if UIImagePickerController.isSourceTypeAvailable(.camera) {
-                Button("Take Photo…") { takingPhoto = true }
-            }
-            #endif
         } header: { Text("Camera") }
-        #if os(iOS)
-        .sheet(isPresented: $takingPhoto) {
-            CameraPicker { image in
-                if let image, let id = document.addPicture(image, name: "Photo", above: editor.selectedLayer,
-                                                          replacing: false, undoManager: undoManager) {
-                    editor.selectedLayer = id
-                    editor.status = "Added a photo"
-                }
-                takingPhoto = false
-            }
-        }
-        #endif
 
         if animate {
             Section {
@@ -276,28 +260,3 @@ struct LightboxPlayer: View {
     }
 }
 
-#if os(iOS)
-/// Apple's camera (058: the system camera picker where the platform provides one).
-struct CameraPicker: UIViewControllerRepresentable {
-    var done: (CGImage?) -> Void
-    func makeUIViewController(context: Context) -> UIImagePickerController {
-        let c = UIImagePickerController()
-        c.sourceType = .camera
-        c.delegate = context.coordinator
-        return c
-    }
-    func updateUIViewController(_ c: UIImagePickerController, context: Context) {}
-    func makeCoordinator() -> Coordinator { Coordinator(done: done) }
-    final class Coordinator: NSObject, UIImagePickerControllerDelegate, UINavigationControllerDelegate {
-        let done: (CGImage?) -> Void
-        init(done: @escaping (CGImage?) -> Void) { self.done = done }
-        func imagePickerController(_ p: UIImagePickerController, didFinishPickingMediaWithInfo info: [UIImagePickerController.InfoKey: Any]) {
-            // Redraw so the photo is upright whatever way the phone was held.
-            guard let photo = info[.originalImage] as? UIImage else { done(nil); return }
-            let format = UIGraphicsImageRendererFormat(); format.scale = 1
-            done(UIGraphicsImageRenderer(size: photo.size, format: format).image { _ in photo.draw(at: .zero) }.cgImage)
-        }
-        func imagePickerControllerDidCancel(_ p: UIImagePickerController) { done(nil) }
-    }
-}
-#endif
