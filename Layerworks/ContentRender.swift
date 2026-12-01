@@ -161,6 +161,25 @@ nonisolated enum ContentRender {
         return CGImageSourceCreateImageAtIndex(src, 0, nil)
     }
 
+    /// Every frame of a picture file: an animated GIF (or animated PNG/HEIC) gives one image per
+    /// frame; a still picture or PDF gives one.
+    static func pictures(at url: URL) -> [CGImage] {
+        if UTType(filenameExtension: url.pathExtension)?.conforms(to: .pdf) == true {
+            return pdfPage(url).map { [$0] } ?? []
+        }
+        guard let src = CGImageSourceCreateWithURL(url as CFURL, nil) else { return [] }
+        return frames(of: src)
+    }
+
+    static func pictures(data: Data) -> [CGImage] {
+        guard let src = CGImageSourceCreateWithData(data as CFData, nil) else { return [] }
+        return frames(of: src)
+    }
+
+    private static func frames(of src: CGImageSource) -> [CGImage] {
+        (0..<CGImageSourceGetCount(src)).compactMap { CGImageSourceCreateImageAtIndex(src, $0, nil) }
+    }
+
     /// A PDF's first page at 300 dpi (055: New from Import… includes PDF).
     static func pdfPage(_ url: URL) -> CGImage? {
         guard let doc = CGPDFDocument(url as CFURL), let page = doc.page(at: 1) else { return nil }
@@ -250,6 +269,35 @@ extension LayerworksDocument {
         layer.frame = centeredFrame(image.width, image.height)
         let hide = replacing ? id : nil
         return insert(layer, above: id, hiding: hide, title: "Import Image", undoManager: undoManager)
+    }
+
+    /// REM: His word 2026-12-01: "an animated gif on import should have one layer per animation frame".
+    /// An animated picture comes in as one layer per frame, in one undo step. Frame 1 sits lowest and
+    /// is the only one shown; the rest are hidden so the frames don't cover each other.
+    /// A still picture (one frame) goes through addPicture unchanged.
+    func addPictures(_ images: [CGImage], name: String, above id: UUID?, replacing: Bool,
+                     undoManager: UndoManager?) -> UUID? {
+        guard images.count > 1 else {
+            return images.first.flatMap { addPicture($0, name: name, above: id, replacing: replacing,
+                                                     undoManager: undoManager) }
+        }
+        var layers: [Layer] = []
+        for (n, image) in images.enumerated() {
+            guard let png = Compositor.pngData(image) else { return nil }
+            var layer = Layer(name: "\(name) — Frame \(n + 1)", role: .content, image: store(png))
+            layer.frame = centeredFrame(image.width, image.height)
+            layer.isVisible = n == 0
+            layers.append(layer)
+        }
+        let hide = replacing ? id : nil
+        commit("Import Animated Image", undoManager: undoManager) { list in
+            if let h = hide, let i = list.firstIndex(where: { $0.id == h }), !list[i].role.isBackground {
+                list[i].isVisible = false
+            }
+            let at = list.firstIndex { $0.id == id }.map { $0 + 1 } ?? list.count
+            list.insert(contentsOf: layers, at: at)
+        }
+        return layers.first?.id
     }
 
     private func insert(_ layer: Layer, above id: UUID?, hiding: UUID? = nil, title: String,

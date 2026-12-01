@@ -285,17 +285,18 @@ struct ImageToolView: View {
             guard case .success(let url) = result else { return }
             let scoped = url.startAccessingSecurityScopedResource()
             defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-            guard let image = ContentRender.picture(at: url) else {
+            let images = ContentRender.pictures(at: url)
+            guard !images.isEmpty else {
                 editor.status = "That picture couldn't be read"; return
             }
-            add(image, name: url.deletingPathExtension().lastPathComponent)
+            add(images, name: url.deletingPathExtension().lastPathComponent)
         }
         .onChange(of: photo) { _, item in
             guard let item else { return }
             Task {
                 if let data = try? await item.loadTransferable(type: Data.self),
-                   let image = ContentRender.picture(data: data) {
-                    add(image, name: "Photo")
+                   case let images = ContentRender.pictures(data: data), !images.isEmpty {
+                    add(images, name: "Photo")
                 } else {
                     editor.status = "That photo couldn't be read"
                 }
@@ -304,11 +305,13 @@ struct ImageToolView: View {
         }
     }
 
-    private func add(_ image: CGImage, name: String) {
-        if let id = document.addPicture(image, name: name, above: editor.selectedLayer,
-                                        replacing: replacing, undoManager: undoManager) {
+    private func add(_ images: [CGImage], name: String) {
+        if let id = document.addPictures(images, name: name, above: editor.selectedLayer,
+                                         replacing: replacing, undoManager: undoManager) {
             editor.selectedLayer = id
-            editor.status = "Imported “\(name)”"
+            editor.status = images.count > 1
+                ? "Imported “\(name)” as \(images.count) frame layers (frame 1 shown)"
+                : "Imported “\(name)”"
         }
     }
 }
@@ -317,12 +320,21 @@ struct ImageToolView: View {
 
 extension LayerworksDocument {
     /// An Untitled picture made from a file. The original file is never written (021 / 025).
-    convenience init(importing image: CGImage, name: String) {
+    /// REM: His word 2026-12-01: an animated GIF gets one layer per frame; only frame 1 is shown.
+    convenience init(importing images: [CGImage], name: String) {
+        let image = images[0]
         self.init(width: image.width, height: image.height)
-        if let png = Compositor.pngData(image) {
-            let layer = Layer(name: name, role: .content, image: store(png))
+        var layers: [Layer] = []
+        for (n, frame) in images.enumerated() {
+            guard let png = Compositor.pngData(frame) else { break }
+            var layer = Layer(name: images.count > 1 ? "\(name) — Frame \(n + 1)" : name,
+                              role: .content, image: store(png))
+            layer.isVisible = n == 0
+            layers.append(layer)
+        }
+        if !layers.isEmpty {
             var m = manifest
-            m.layers.append(layer)
+            m.layers.append(contentsOf: layers)
             m.history = [HistoryStep(title: "Original", layers: m.layers,
                                      canvasWidth: m.canvasWidth, canvasHeight: m.canvasHeight)]
             manifest = m
@@ -343,9 +355,9 @@ struct NewFromImportCommand: Commands {
                 let panel = NSOpenPanel()
                 panel.allowedContentTypes = ImageToolView.types + [.pdf]
                 guard panel.runModal() == .OK, let url = panel.url,
-                      let image = ContentRender.picture(at: url) else { return }
+                      case let images = ContentRender.pictures(at: url), !images.isEmpty else { return }
                 let name = url.deletingPathExtension().lastPathComponent
-                newDocument { LayerworksDocument(importing: image, name: name) }
+                newDocument { LayerworksDocument(importing: images, name: name) }
             }
             .keyboardShortcut("n", modifiers: [.command, .shift])
             #endif
