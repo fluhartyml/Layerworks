@@ -47,6 +47,8 @@ final class EditorState: ObservableObject {
     @Published var printing = false
     /// File ▸ Storyboard… (⌥⌘B) is showing (066).
     @Published var storyboarding = false
+    /// File ▸ Import Video as Frames… is showing (promo-video step 1, 2026-12-01).
+    @Published var importingVideo = false
 
     func optimize(_ document: LayerworksDocument, undoManager: UndoManager?) {
         let freed = document.optimizeHistory(undoManager: undoManager)

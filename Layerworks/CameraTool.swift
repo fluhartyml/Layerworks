@@ -204,6 +204,7 @@ struct CameraToolView: View {
                 .buttonStyle(.borderless)
                 Button("Storyboard…") { editor.storyboarding = true }
                     .disabled(document.manifest.frames.isEmpty)
+                Button("Import Video as Frames…") { editor.importingVideo = true }
                 Text("Put moving parts on their own layers, Move them, then Capture Frame again. A move that isn't captured isn't kept.")
                     .font(.callout).foregroundStyle(.secondary)
             } header: { Text("Lightbox") }

@@ -39,6 +39,7 @@ struct LayerworksApp: App {
             AdjustCommands()
             ExportCommands()
             StoryboardCommands()
+            ImportVideoCommands()
             ToolCommands()
             #if os(macOS)
             ImportFromDevicesCommands()

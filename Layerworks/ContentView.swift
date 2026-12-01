@@ -122,6 +122,7 @@ struct ContentView: View {
         }
         .sheet(isPresented: $editor.exporting) { ExportSheet(document: document, editor: editor) }
         .sheet(isPresented: $editor.storyboarding) { StoryboardSheet(document: document, editor: editor) }
+        .sheet(isPresented: $editor.importingVideo) { ImportVideoSheet(document: document, editor: editor) }
         .onChange(of: editor.printing) { _, now in
             guard now else { return }
             editor.printing = false
