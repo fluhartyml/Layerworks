@@ -176,6 +176,36 @@ nonisolated enum ContentRender {
         return frames(of: src)
     }
 
+    /// Frames per second an animated GIF/PNG asks for, from its average frame delay (1–30).
+    /// nil for a still picture or one with no delays, so the caller keeps its own speed.
+    static func frameRate(at url: URL) -> Int? {
+        CGImageSourceCreateWithURL(url as CFURL, nil).flatMap(rate(of:))
+    }
+
+    static func frameRate(data: Data) -> Int? {
+        CGImageSourceCreateWithData(data as CFData, nil).flatMap(rate(of:))
+    }
+
+    private static func rate(of src: CGImageSource) -> Int? {
+        let count = CGImageSourceGetCount(src)
+        guard count > 1 else { return nil }
+        var total = 0.0, timed = 0
+        for i in 0..<count {
+            guard let props = CGImageSourceCopyPropertiesAtIndex(src, i, nil) as? [CFString: Any] else { continue }
+            let dict = (props[kCGImagePropertyGIFDictionary] ?? props[kCGImagePropertyPNGDictionary]
+                        ?? props[kCGImagePropertyHEICSDictionary]) as? [CFString: Any]
+            let delay = (dict?[kCGImagePropertyGIFUnclampedDelayTime] as? Double)
+                ?? (dict?[kCGImagePropertyGIFDelayTime] as? Double)
+                ?? (dict?[kCGImagePropertyAPNGUnclampedDelayTime] as? Double)
+                ?? (dict?[kCGImagePropertyAPNGDelayTime] as? Double)
+                ?? (dict?[kCGImagePropertyHEICSUnclampedDelayTime] as? Double)
+                ?? (dict?[kCGImagePropertyHEICSDelayTime] as? Double)
+            if let delay, delay > 0 { total += delay; timed += 1 }
+        }
+        guard timed > 0 else { return nil }
+        return min(30, max(1, Int((Double(timed) / total).rounded())))
+    }
+
     private static func frames(of src: CGImageSource) -> [CGImage] {
         (0..<CGImageSourceGetCount(src)).compactMap { CGImageSourceCreateImageAtIndex(src, $0, nil) }
     }
@@ -271,33 +301,26 @@ extension LayerworksDocument {
         return insert(layer, above: id, hiding: hide, title: "Import Image", undoManager: undoManager)
     }
 
-    /// REM: His word 2026-12-01: "an animated gif on import should have one layer per animation frame".
-    /// An animated picture comes in as one layer per frame, in one undo step. Frame 1 sits lowest and
-    /// is the only one shown; the rest are hidden so the frames don't cover each other.
-    /// A still picture (one frame) goes through addPicture unchanged.
-    func addPictures(_ images: [CGImage], name: String, above id: UUID?, replacing: Bool,
-                     undoManager: UndoManager?) -> UUID? {
-        guard images.count > 1 else {
-            return images.first.flatMap { addPicture($0, name: name, above: id, replacing: replacing,
-                                                     undoManager: undoManager) }
-        }
-        var layers: [Layer] = []
+    /// REM: His word 2026-12-01: "an animated gif on import should have one layer per animation frame",
+    /// then his "yes build it that way" (same day) to Claude's proposal: a GIF of 144 frames is 144
+    /// layers nobody can work in, and the Storyboard and GIF/MP4 exports read cards, not layers.
+    /// So an animated picture comes in like a video (VideoFrames): one Storyboard card per frame,
+    /// each card holding that frame as its own layer. Frames are fitted to the canvas, added after any
+    /// cards already there, in one undo step. The Layers panel is not touched.
+    /// Returns how many cards were made.
+    func addAnimationFrames(_ images: [CGImage], name: String, undoManager: UndoManager?) -> Int {
+        let w = manifest.canvasWidth, h = manifest.canvasHeight
+        var made: [AnimFrame] = []
         for (n, image) in images.enumerated() {
-            guard let png = Compositor.pngData(image) else { return nil }
-            var layer = Layer(name: "\(name) — Frame \(n + 1)", role: .content, image: store(png))
-            layer.frame = centeredFrame(image.width, image.height)
-            layer.isVisible = n == 0
-            layers.append(layer)
+            guard let fitted = VideoFrames.fit(image, width: w, height: h),
+                  let png = Compositor.pngData(fitted) else { continue }
+            let key = store(png)
+            let layer = Layer(name: "\(name) — Frame \(n + 1)", role: .content, image: key)
+            made.append(AnimFrame(layers: [layer], image: key))
         }
-        let hide = replacing ? id : nil
-        commit("Import Animated Image", undoManager: undoManager) { list in
-            if let h = hide, let i = list.firstIndex(where: { $0.id == h }), !list[i].role.isBackground {
-                list[i].isVisible = false
-            }
-            let at = list.firstIndex { $0.id == id }.map { $0 + 1 } ?? list.count
-            list.insert(contentsOf: layers, at: at)
-        }
-        return layers.first?.id
+        guard !made.isEmpty else { return 0 }
+        setFrames(manifest.frames + made, title: "Import Animated Image", undoManager: undoManager)
+        return made.count
     }
 
     private func insert(_ layer: Layer, above id: UUID?, hiding: UUID? = nil, title: String,

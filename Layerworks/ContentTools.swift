@@ -260,6 +260,8 @@ struct ImageToolView: View {
     @ObservedObject var document: LayerworksDocument
     @ObservedObject var editor: EditorState
     @Environment(\.undoManager) private var undoManager
+    @AppStorage("lw.cam.fps") private var lightboxFPS = 8.0
+    @AppStorage("lw.cam.animate") private var animate = false
     @State private var importing = false
     @State private var replacing = false
     @State private var photo: PhotosPickerItem?
@@ -289,14 +291,15 @@ struct ImageToolView: View {
             guard !images.isEmpty else {
                 editor.status = "That picture couldn't be read"; return
             }
-            add(images, name: url.deletingPathExtension().lastPathComponent)
+            add(images, name: url.deletingPathExtension().lastPathComponent,
+                rate: ContentRender.frameRate(at: url))
         }
         .onChange(of: photo) { _, item in
             guard let item else { return }
             Task {
                 if let data = try? await item.loadTransferable(type: Data.self),
                    case let images = ContentRender.pictures(data: data), !images.isEmpty {
-                    add(images, name: "Photo")
+                    add(images, name: "Photo", rate: ContentRender.frameRate(data: data))
                 } else {
                     editor.status = "That photo couldn't be read"
                 }
@@ -305,13 +308,20 @@ struct ImageToolView: View {
         }
     }
 
-    private func add(_ images: [CGImage], name: String) {
-        if let id = document.addPictures(images, name: name, above: editor.selectedLayer,
-                                         replacing: replacing, undoManager: undoManager) {
+    /// A still picture goes on a layer. An animated one becomes Storyboard cards (his 2026-12-01
+    /// "yes build it that way"), plays at its own speed, and Animation mode turns on, like a video.
+    private func add(_ images: [CGImage], name: String, rate: Int?) {
+        if images.count > 1 {
+            let made = document.addAnimationFrames(images, name: name, undoManager: undoManager)
+            guard made > 0 else { editor.status = "That picture couldn't be read"; return }
+            if let rate { lightboxFPS = Double(rate) }
+            animate = true
+            editor.status = "Imported \(made) frames from “\(name)” as Storyboard cards. Press Play or open the Storyboard."
+        } else if let image = images.first,
+                  let id = document.addPicture(image, name: name, above: editor.selectedLayer,
+                                               replacing: replacing, undoManager: undoManager) {
             editor.selectedLayer = id
-            editor.status = images.count > 1
-                ? "Imported “\(name)” as \(images.count) frame layers (frame 1 shown)"
-                : "Imported “\(name)”"
+            editor.status = "Imported “\(name)”"
         }
     }
 }
@@ -320,31 +330,34 @@ struct ImageToolView: View {
 
 extension LayerworksDocument {
     /// An Untitled picture made from a file. The original file is never written (021 / 025).
-    /// REM: His word 2026-12-01: an animated GIF gets one layer per frame; only frame 1 is shown.
+    /// REM: His 2026-12-01 "yes build it that way": an animated GIF's frames become Storyboard cards,
+    /// one layer each; the picture's own layer is frame 1, so the canvas isn't empty.
     convenience init(importing images: [CGImage], name: String) {
         let image = images[0]
         self.init(width: image.width, height: image.height)
-        var layers: [Layer] = []
-        for (n, frame) in images.enumerated() {
-            guard let png = Compositor.pngData(frame) else { break }
-            var layer = Layer(name: images.count > 1 ? "\(name) — Frame \(n + 1)" : name,
-                              role: .content, image: store(png))
-            layer.isVisible = n == 0
-            layers.append(layer)
+        guard let png = Compositor.pngData(image) else { return }
+        var m = manifest
+        m.layers.append(Layer(name: images.count > 1 ? "\(name) — Frame 1" : name, role: .content, image: store(png)))
+        if images.count > 1 {
+            for (n, frame) in images.enumerated() {
+                guard let fitted = VideoFrames.fit(frame, width: image.width, height: image.height),
+                      let data = Compositor.pngData(fitted) else { continue }
+                let key = store(data)
+                m.frames.append(AnimFrame(layers: [Layer(name: "\(name) — Frame \(n + 1)", role: .content, image: key)],
+                                          image: key))
+            }
         }
-        if !layers.isEmpty {
-            var m = manifest
-            m.layers.append(contentsOf: layers)
-            m.history = [HistoryStep(title: "Original", layers: m.layers,
-                                     canvasWidth: m.canvasWidth, canvasHeight: m.canvasHeight)]
-            manifest = m
-        }
+        m.history = [HistoryStep(title: "Original", layers: m.layers,
+                                 canvasWidth: m.canvasWidth, canvasHeight: m.canvasHeight)]
+        manifest = m
     }
 }
 
 #if os(macOS)
 struct NewFromImportCommand: Commands {
     @Environment(\.newDocument) private var newDocument
+    @AppStorage("lw.cam.fps") private var lightboxFPS = 8.0
+    @AppStorage("lw.cam.animate") private var animate = false
 
     var body: some Commands {
         CommandGroup(after: .newItem) {
@@ -357,6 +370,10 @@ struct NewFromImportCommand: Commands {
                 guard panel.runModal() == .OK, let url = panel.url,
                       case let images = ContentRender.pictures(at: url), !images.isEmpty else { return }
                 let name = url.deletingPathExtension().lastPathComponent
+                if images.count > 1 {
+                    if let rate = ContentRender.frameRate(at: url) { lightboxFPS = Double(rate) }
+                    animate = true
+                }
                 newDocument { LayerworksDocument(importing: images, name: name) }
             }
             .keyboardShortcut("n", modifiers: [.command, .shift])
