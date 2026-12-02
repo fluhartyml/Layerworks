@@ -157,7 +157,10 @@ struct ToolItemButton: View {
             editor.tool = tool
             editor.status = "\(tool.title) tool"
         } label: {
-            Label { Text(tool.title) } icon: { ToolIcon(tool: tool) }
+            // REM 074: a Mac toolbar item takes its accessible name from the Label text, not from
+            // .accessibilityLabel, so the text is the locked bot name ("Canvas Tool", never the
+            // canvas's own "Canvas"). UI test 2026-12-01 caught the clash.
+            Label { Text(tool.accessibilityName) } icon: { ToolIcon(tool: tool) }
         }
         .help(tool.helpWithLetter)
         .accessibilityLabel(tool.accessibilityName)
