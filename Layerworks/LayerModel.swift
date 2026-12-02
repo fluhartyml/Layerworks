@@ -10,6 +10,8 @@ import CoreGraphics
 import ImageIO
 import UniformTypeIdentifiers
 import CryptoKit
+import CoreImage
+import CoreImage.CIFilterBuiltins
 
 // REM: Blueprint 004 / 036 — the layer model. An ordered stack (index 0 = bottom), never
 // flattened until export. Light and Dark are the bottom two layers and become the two
@@ -210,6 +212,17 @@ nonisolated enum ImageProducerImport {
         var role: OldRole
         var transform: OldTransform?
         var elements: [OldElement]?
+        var glow: OldGlow?
+    }
+
+    /// Image Producer's live layer glow (GlowTool.swift, LayerGlow).
+    struct OldGlow: Decodable {
+        var isEnabled: Bool?
+        var style: String?
+        var innerHex: String?
+        var outerHex: String?
+        var radiusFraction: Double?
+        var intensity: Double?
     }
 
     struct OldTransform: Decodable {
@@ -292,20 +305,75 @@ nonisolated enum ImageProducerImport {
         let height = old.canvasHeight ?? old.canvasSize ?? 1024
         var blobs: [String: Data] = [:]
         var skipped = 0
-        let layers = (old.layers ?? []).map { o in
+        let layers: [Layer] = (old.layers ?? []).flatMap { o -> [Layer] in
             var layer = Layer(id: o.id ?? UUID(), name: o.name, role: o.role.role,
                               isVisible: o.isVisible ?? true, opacity: o.opacity ?? 1,
                               linkGroup: o.linkGroup, fillHex: o.role.fillHex, image: nil)
             if layer.role == .content {
                 skipped += content(of: o, into: &layer, width: width, height: height, blobs: &blobs)
             }
-            return layer
+            if let g = o.glow, g.isEnabled ?? true, layer.role == .content, layer.image != nil,
+               let halo = glowLayer(g, under: layer, width: width, height: height, blobs: &blobs) {
+                return [halo, layer]
+            }
+            return [layer]
         }
         var manifest = ProjectManifest(canvasWidth: width, canvasHeight: height,
                                        ppi: Int((old.ppi ?? 72).rounded()),
                                        layers: layers.isEmpty ? Layer.newPicture() : layers)
         manifest.palette = Palette.normalized(old.palette ?? Palette.starting)
         return (manifest, blobs, skipped)
+    }
+
+    /// REM: Grok's 13:39 note agreed glow is next after his TestFlight reports: in "Mediaworks Top
+    /// Shelf" black text on black only shows through its white glow, so without it the import was
+    /// invisible. Layerworks has no live glow, so the halo is drawn ONCE, the way Image Producer's
+    /// GlowHalo draws it (7 passes, outermost first: color mask, blur maxRadius·(1 − 0.85t), opacity
+    /// (0.16 + 0.34t)·intensity, maxRadius = radiusFraction × short edge), into its own layer just
+    /// under the art. The art above stays a movable picture / editable text layer; the glow layer can
+    /// be hidden, moved or deleted like any other.
+    private static func glowLayer(_ g: OldGlow, under art: Layer, width: Int, height: Int,
+                                  blobs: inout [String: Data]) -> Layer? {
+        let mask = Bitmap(layer: art, blobs: blobs, canvasWidth: width, canvasHeight: height)
+        guard let src = mask.cgImage() else { return nil }
+        let input = CIImage(cgImage: src)
+        let passes = 7
+        let inner = RGBA(hex: g.innerHex ?? "#00A2FF") ?? RGBA(r: 0, g: 162, b: 255)
+        let outer = RGBA(hex: g.outerHex ?? "#FF2D55") ?? RGBA(r: 255, g: 45, b: 85)
+        let plasma = g.style == "plasma"
+        let maxRadius = max(0.5, (g.radiusFraction ?? 0.05) * Double(min(width, height)))
+        var halo: CIImage?
+        for i in 0..<passes {
+            let t = Double(i) / Double(passes - 1)
+            func mix(_ a: UInt8, _ b: UInt8) -> CGFloat { CGFloat(Double(a) + (Double(b) - Double(a)) * t) / 255 }
+            let r = plasma ? mix(outer.r, inner.r) : CGFloat(inner.r) / 255
+            let gg = plasma ? mix(outer.g, inner.g) : CGFloat(inner.g) / 255
+            let b = plasma ? mix(outer.b, inner.b) : CGFloat(inner.b) / 255
+            let alpha = min(1, (0.16 + 0.34 * t) * (g.intensity ?? 1))
+            let tint = CIFilter.colorMatrix()
+            tint.inputImage = input
+            tint.rVector = CIVector(x: 0, y: 0, z: 0, w: 0)
+            tint.gVector = CIVector(x: 0, y: 0, z: 0, w: 0)
+            tint.bVector = CIVector(x: 0, y: 0, z: 0, w: 0)
+            tint.aVector = CIVector(x: 0, y: 0, z: 0, w: CGFloat(alpha))
+            tint.biasVector = CIVector(x: r, y: gg, z: b, w: 0)
+            guard let colored = tint.outputImage?.premultiplyingAlpha() else { continue }
+            let blur = CIFilter.gaussianBlur()
+            blur.inputImage = colored.clampedToExtent()
+            blur.radius = Float(maxRadius * (1 - 0.85 * t))
+            guard let blurred = blur.outputImage?.cropped(to: input.extent) else { continue }
+            halo = halo.map { blurred.composited(over: $0) } ?? blurred
+        }
+        guard let halo, let image = Effects.ci.createCGImage(halo, from: input.extent),
+              let png = Compositor.pngData(image) else { return nil }
+        let key = PackageLayout.hash(png)
+        blobs[key] = png
+        var layer = Layer(name: art.name + " Glow", role: .content)
+        layer.isVisible = art.isVisible
+        layer.opacity = art.opacity
+        layer.linkGroup = art.linkGroup
+        layer.image = key
+        return layer
     }
 
     /// One element drawn ready to place: its picture, its frame in canvas pixels, and what keeps
