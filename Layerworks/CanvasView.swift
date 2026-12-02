@@ -18,6 +18,7 @@ struct CanvasView: View {
     @ObservedObject var editor: EditorState
     @Environment(\.undoManager) private var undoManager
     @State private var pinchBase: CGFloat?
+    @PreviewVisibility private var previewVisible
     #if os(macOS)
     @FocusState private var canvasFocused: Bool
     #endif
@@ -65,6 +66,7 @@ struct CanvasView: View {
         }
         .onChange(of: document.manifest.canvasWidth) { _, _ in syncCanvasSize(); refitIfFitted() }
         .onChange(of: document.manifest.canvasHeight) { _, _ in syncCanvasSize(); refitIfFitted() }
+        .onChange(of: previewVisible) { _, _ in refitIfFitted() }
     }
 
     private var pixelWidth: CGFloat { CGFloat(max(document.manifest.canvasWidth, 1)) }
@@ -85,6 +87,7 @@ struct CanvasView: View {
     // never refitted. Now it refits on every size change until the person zooms by hand.
     private func refitIfFitted() {
         guard editor.isFitted, editor.viewport.width > 0, editor.viewport.height > 0 else { return }
+        editor.previewShown = previewVisible
         editor.fitWhole()
     }
 

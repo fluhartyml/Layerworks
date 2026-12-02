@@ -76,7 +76,50 @@ struct PhoneToolBar: View {
         })
     }
 
+    @PreviewVisibility private var previewVisible
+
     var body: some View {
+        VStack(spacing: 0) {
+            zoomRow
+            Divider()
+            toolRow
+        }
+    }
+
+    // REM: 2026-12-02 14:06 HIS RULING (via Grok): "the zoom blue text should be above the tool
+    // box touching the canvas". Apple's standard buttons, 44 pt targets, in the same bar as the
+    // tools, first so the row sits against the canvas's bottom edge. Not a new bar.
+    private var zoomRow: some View {
+        HStack(spacing: 0) {
+            zoomButton("Zoom Out", "minus.magnifyingglass") { editor.zoomOut() }
+            Button { editor.fit() } label: {
+                Text(editor.zoomText).monospacedDigit().frame(minWidth: 56, minHeight: 44)
+            }
+            .accessibilityLabel("Fit to Window")
+            .accessibilityValue(editor.zoomText)
+            .accessibilityIdentifier("Zoom level")
+            zoomButton("Zoom In", "plus.magnifyingglass") { editor.zoomIn() }
+            zoomButton("Fit Width", "arrow.left.and.right") { editor.fitWidth() }
+            Toggle(isOn: $previewVisible) {
+                Label("Floating Preview", systemImage: "photo.on.rectangle").labelStyle(.iconOnly)
+                    .frame(minWidth: 44, minHeight: 44)
+            }
+            .toggleStyle(.button)
+            .frame(maxWidth: .infinity)
+            zoomButton("Canvas Focus", "arrow.up.left.and.arrow.down.right") { editor.toggleFocusMode() }
+        }
+        .buttonStyle(.borderless)
+        .padding(.horizontal)
+    }
+
+    private func zoomButton(_ title: String, _ symbol: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Label(title, systemImage: symbol).labelStyle(.iconOnly).frame(minWidth: 44, minHeight: 44)
+        }
+        .frame(maxWidth: .infinity)
+    }
+
+    private var toolRow: some View {
         HStack(spacing: 8) {
             Picker("Tools", selection: selection) {
                 ForEach(paletteTools) { tool in

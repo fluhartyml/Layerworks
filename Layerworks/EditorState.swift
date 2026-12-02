@@ -69,6 +69,11 @@ final class EditorState: ObservableObject {
     /// inspector, toolbars loading in). Any zoom the person makes turns it off; Fit to Window
     /// turns it back on. Every picture opens fitted.
     var isFitted = true
+    /// REM: 2026-12-02 14:26 HIS RULING (via Grok): "It should be zoomed to width if theres a PiP.
+    /// PiP is a waste if it's there and not being used." With the floating preview showing the
+    /// whole picture, the fitted canvas fills the width instead. 14:24: "That grey highlights
+    /// wasted real estate."
+    var previewShown = false
 
     static let minZoom: CGFloat = 1.0 / 16
     static let maxZoom: CGFloat = 32
@@ -106,8 +111,9 @@ final class EditorState: ObservableObject {
     func fitWhole() {
         guard viewport.width > 0, viewport.height > 0,
               canvasSize.width > 0, canvasSize.height > 0 else { return }
-        let fit = min((viewport.width - 2 * Self.margin) / canvasSize.width,
-                      (viewport.height - 2 * Self.margin) / canvasSize.height)
+        let widthFit = (viewport.width - 2 * Self.margin) / canvasSize.width
+        let fit = previewShown ? widthFit
+            : min(widthFit, (viewport.height - 2 * Self.margin) / canvasSize.height)
         // REM: a picture that already fits opens at 100%, never blown up past its real size.
         zoom = clamp(min(1, fit))
     }

@@ -62,6 +62,16 @@ struct ContentView: View {
     private var isCompactWidth: Bool { false }
     private var isCompactHeight: Bool { false }
     private var inspectorInWindow: Bool { false }
+    private var usesPhoneToolBar: Bool { false }
+    #endif
+    /// REM: 2026-12-02 14:15 (his real Duo, closed portrait, via Grok): the same two rows sat
+    /// above Layers / History there too. Whenever the inspector sits in the window under the
+    /// canvas, the names go to the subtitle.
+    private var namesInSubtitle: Bool { inspectorInWindow }
+    #if os(iOS)
+    private var phoneSubtitle: String {
+        "\(editor.tool.title) · \(document.layer(editor.selectedLayer)?.name ?? "No Layer")"
+    }
     #endif
 
     private var showInspector: Bool {
@@ -103,7 +113,7 @@ struct ContentView: View {
                 }
             if inspectorInWindow && showInspector && !editor.focusMode {
                 Divider()
-                InspectorColumn(document: document, editor: editor)
+                InspectorColumn(document: document, editor: editor, showsNames: !namesInSubtitle)
                     .frame(maxWidth: isCompactHeight ? 320 : .infinity, maxHeight: .infinity)
             }
         }
@@ -112,6 +122,9 @@ struct ContentView: View {
             if usesPhoneToolBar { PhoneToolBar(editor: editor) }
         }
         .background { HingeReader(hasHinge: $hasHinge) }
+        // REM: his 12-02 13:58 "two book spines": on the upright iPhone the tool and layer names sit
+        // in Apple's navigation subtitle, not in two rows above Layers / History.
+        .navigationSubtitle(namesInSubtitle ? phoneSubtitle : "")
         #endif
         .inspector(isPresented: inspectorBinding) {
             InspectorColumn(document: document, editor: editor)
@@ -135,7 +148,7 @@ struct ContentView: View {
                 }
                 .help("Share a PNG of the picture")
             }
-            if !editor.focusMode {
+            if !editor.focusMode && !usesPhoneToolBarAnywhere {
                 ToolbarItem { zoomMenu }
             }
             ToolbarItem {
@@ -156,7 +169,9 @@ struct ContentView: View {
             #else
             // Blueprint 029: every action is reported; on the Mac in the toolbar's status spot.
             ToolbarItem(placement: .status) {
-                StatusMessage(editor: editor).lineLimit(1).foregroundStyle(.secondary)
+                // REM: 2026-12-02 14:05 HIS WORD (via Grok): "I hate truncated sentences" — the status
+                // wraps; it is never cut off with "…".
+                StatusMessage(editor: editor).fixedSize(horizontal: false, vertical: true).foregroundStyle(.secondary)
             }
             #endif
             if !editor.focusMode && !usesPhoneToolBarAnywhere {
@@ -323,6 +338,7 @@ struct AboutSheet: View {
 struct InspectorColumn: View {
     @ObservedObject var document: LayerworksDocument
     @ObservedObject var editor: EditorState
+    var showsNames = true
 
     var body: some View {
     // The tool's settings over Layers / History. On the Mac, Apple's split view lets the
@@ -339,7 +355,7 @@ struct InspectorColumn: View {
     // Tool settings and Layers / History share the height evenly; neither can be squeezed
     // out (the Duo layout check, 2026-12-01, found the tool settings at zero height).
     VStack(spacing: 0) {
-        ToolInspector(document: document, editor: editor)
+        ToolInspector(document: document, editor: editor, showsNames: showsNames)
             .frame(minHeight: 160, maxHeight: .infinity)
         Divider()
         LayersAndHistory(document: document, editor: editor)

@@ -193,15 +193,21 @@ extension Tool {
 struct ToolInspector: View {
     @ObservedObject var document: LayerworksDocument
     @ObservedObject var editor: EditorState
+    /// REM: 2026-12-02 13:58 HIS WORD (via Grok): the Tool and Layer lines "can be vertical like two
+    /// book spines". iOS has no vertical label, so on the upright iPhone the two names move to
+    /// Apple's navigation subtitle under the document name and these rows step aside.
+    var showsNames = true
     @Environment(\.undoManager) private var undoManager
 
     var body: some View {
         Form {
-            Section {
-                LabeledContent("Tool", value: editor.tool.title)
-                    .accessibilityIdentifier("Current tool")
-                LabeledContent("Layer", value: document.layer(editor.selectedLayer)?.name ?? "None")
-                    .accessibilityIdentifier("Selected layer")
+            if showsNames {
+                Section {
+                    LabeledContent("Tool", value: editor.tool.title)
+                        .accessibilityIdentifier("Current tool")
+                    LabeledContent("Layer", value: document.layer(editor.selectedLayer)?.name ?? "None")
+                        .accessibilityIdentifier("Selected layer")
+                }
             }
             switch editor.tool {
             case .canvas: CanvasToolView(document: document, editor: editor)
