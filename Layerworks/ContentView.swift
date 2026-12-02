@@ -39,6 +39,20 @@ struct ContentView: View {
     @Environment(\.verticalSizeClass) private var verticalSize
     private var isCompactWidth: Bool { horizontalSize == .compact || verticalSize == .compact }
     private var isCompactHeight: Bool { verticalSize == .compact }
+    /// The editor's own size, so a tall, narrow regular-width space can be told apart.
+    @State private var editorSize: CGSize = .zero
+    // REM: Grok's Duo screen-space notes 2026-12-02 13:10 (measured on HIS real Duo, his 10:25 ask
+    // "maximize and streamline screen real estate"): closed Duo upright is regular width, 669 × 951
+    // pt, so Apple's inspector column took 300 pt (45%) and covered the right of a picture that was
+    // fitted to the full width — the "tall checker". Decided by SPACE, not device: when the space is
+    // taller than wide and a 300 pt column would leave the canvas under 60% of the width, the
+    // inspector goes under the canvas, as in a compact width. iPad 11"/13" upright keep the column
+    // (300 of 820+ pt); the open Duo side by side is wide, so it is unchanged.
+    private var isTallNarrow: Bool {
+        editorSize.height > editorSize.width && editorSize.width > 0 && 300 / editorSize.width > 0.4
+    }
+    /// The inspector sits in the window under (or beside) the canvas instead of Apple's column.
+    private var inspectorInWindow: Bool { isCompactWidth || isTallNarrow }
     // Grok 19:48: the upright iPhone with no hinge gets the bottom tool bar; the Duo never does.
     @State private var hasHinge: Bool? = nil
     private var usesPhoneToolBar: Bool {
@@ -47,11 +61,12 @@ struct ContentView: View {
     #else
     private var isCompactWidth: Bool { false }
     private var isCompactHeight: Bool { false }
+    private var inspectorInWindow: Bool { false }
     #endif
 
     private var showInspector: Bool {
-        get { isCompactWidth ? showInspectorCompact : showInspectorWide }
-        nonmutating set { if isCompactWidth { showInspectorCompact = newValue } else { showInspectorWide = newValue } }
+        get { inspectorInWindow ? showInspectorCompact : showInspectorWide }
+        nonmutating set { if inspectorInWindow { showInspectorCompact = newValue } else { showInspectorWide = newValue } }
     }
 
     var body: some View {
@@ -86,7 +101,7 @@ struct ContentView: View {
                         .padding(12)
                     }
                 }
-            if isCompactWidth && showInspector && !editor.focusMode {
+            if inspectorInWindow && showInspector && !editor.focusMode {
                 Divider()
                 InspectorColumn(document: document, editor: editor)
                     .frame(maxWidth: isCompactHeight ? 320 : .infinity, maxHeight: .infinity)
@@ -102,6 +117,11 @@ struct ContentView: View {
             InspectorColumn(document: document, editor: editor)
             .inspectorColumnWidth(min: 260, ideal: 300, max: 400)
         }
+        #if os(iOS)
+        // Measured OUTSIDE the inspector column (its width included), so opening the column can't
+        // change the answer and flip the layout back and forth.
+        .onGeometryChange(for: CGSize.self) { $0.size } action: { editorSize = $0 }
+        #endif
         .toolbar {
             // 030: on the document bar, Export and Share (About is in the Mac's app menu).
             ToolbarItem {
@@ -255,7 +275,7 @@ struct ContentView: View {
 
     /// Focus mode hides the inspector without forgetting whether it was open.
     private var inspectorBinding: Binding<Bool> {
-        Binding(get: { showInspector && !editor.focusMode && !isCompactWidth },
+        Binding(get: { showInspector && !editor.focusMode && !inspectorInWindow },
                 set: { if !editor.focusMode { showInspector = $0 } })
     }
 }

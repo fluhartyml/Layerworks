@@ -59,7 +59,7 @@ struct CanvasView: View {
             .onDeleteCommand { if editor.tool == .selection { SelectionActions.clear(document, editor, undoManager) } }
             #endif
             .background(Color.gray.opacity(0.15))
-            .overlay { FloatingPreview(document: document) }
+            .overlay { FloatingPreview(document: document, zoom: editor.zoom) }
             .onAppear { update(viewport: proxy.size) }
             .onChange(of: proxy.size) { _, size in update(viewport: size) }
         }
@@ -180,11 +180,19 @@ struct PreviewVisibility: DynamicProperty {
 /// it was put across launches (his rule: every setting persists).
 struct FloatingPreview: View {
     @ObservedObject var document: LayerworksDocument
+    /// The canvas's zoom, so the preview knows where the picture is and can start off it.
+    var zoom: CGFloat = 1
     @PreviewVisibility private var visible
     // Grok 17:36: remember its corner per size class. Wide (Mac, iPad) starts bottom right;
     // phone-sized starts top right, away from the bottom tool bar and the inspector.
     @AppStorage("lw.preview.corner") private var cornerWide = Corner.bottomTrailing.rawValue
-    @AppStorage("lw.preview.corner.compact") private var cornerCompact = Corner.topTrailing.rawValue
+    // REM: Grok's Duo screen-space notes 2026-12-02 13:10 (HIS real Duo, open): the preview started
+    // ON the picture (side by side: ~90 pt of it over the canvas). Phone-sized spaces now start in
+    // AUTO ("" = not placed by hand yet): the corner of the widest free strip beside the picture,
+    // shrunk to fit it, never under 56 pt. Where no strip holds 56 pt it keeps the top-right corner
+    // at full size — still draggable, still hideable. A drag stores a real corner, as before.
+    // New key, so a corner remembered before this build does not block the auto start.
+    @AppStorage("lw.preview.corner.compact.v2") private var cornerCompact = ""
     #if os(iOS)
     @Environment(\.horizontalSizeClass) private var h
     @Environment(\.verticalSizeClass) private var v
@@ -215,22 +223,39 @@ struct FloatingPreview: View {
     /// Longest side of the preview, in points. On a phone-sized space 160 covered a third of
     /// the canvas (16e layout check 19:54), so there it is 96 — still a real-size thumbnail.
     private var maxSide: CGFloat { isCompact ? 96 : 160 }
+    private static let pad: CGFloat = 12
+    private static let smallest: CGFloat = 56
+
+    /// Where the preview goes and how big: the stored corner, or in auto the free strip's corner.
+    private func placement(in area: CGSize) -> (corner: Corner, scale: CGFloat) {
+        if let stored = Corner(rawValue: cornerRaw) { return (stored, 1) }
+        let full = size
+        let pictureW = CGFloat(max(document.manifest.canvasWidth, 1)) * zoom
+        let pictureH = CGFloat(max(document.manifest.canvasHeight, 1)) * zoom
+        // The picture is centered in the canvas area; these are the free strips beside it.
+        let side = max(0, (area.width - pictureW) / 2 - Self.pad) / full.width
+        let below = max(0, (area.height - pictureH) / 2 - Self.pad) / full.height
+        let best = min(1, max(side, below))
+        guard best * max(full.width, full.height) >= Self.smallest else { return (.topTrailing, 1) }
+        return side >= below ? (.topTrailing, best) : (.bottomTrailing, best)
+    }
 
     var body: some View {
         if visible {
             GeometryReader { proxy in
-                let corner = Corner(rawValue: cornerRaw) ?? .bottomTrailing
+                let place = placement(in: proxy.size)
+                let corner = place.corner
                 CanvasPicture(document: document)
-                    .frame(width: size.width, height: size.height)
+                    .frame(width: size.width * place.scale, height: size.height * place.scale)
                     .border(.separator)
                     .shadow(radius: 4)
-                    .padding(12)
+                    .padding(Self.pad)
                     .offset(drag)
                     .gesture(
                         DragGesture()
                             .onChanged { drag = $0.translation }
                             .onEnded { value in
-                                cornerRaw = nearest(to: value, from: corner, in: proxy.size).rawValue
+                                cornerRaw = nearest(to: value, from: corner, scale: place.scale, in: proxy.size).rawValue
                                 drag = .zero
                             }
                     )
@@ -256,9 +281,10 @@ struct FloatingPreview: View {
     }
 
     /// Where the preview's center landed decides the corner it snaps to.
-    private func nearest(to value: DragGesture.Value, from corner: Corner, in area: CGSize) -> Corner {
-        let startX = corner.isLeading ? size.width / 2 + 12 : area.width - size.width / 2 - 12
-        let startY = corner.isTop ? size.height / 2 + 12 : area.height - size.height / 2 - 12
+    private func nearest(to value: DragGesture.Value, from corner: Corner, scale: CGFloat, in area: CGSize) -> Corner {
+        let w = size.width * scale, h = size.height * scale
+        let startX = corner.isLeading ? w / 2 + Self.pad : area.width - w / 2 - Self.pad
+        let startY = corner.isTop ? h / 2 + Self.pad : area.height - h / 2 - Self.pad
         let x = startX + value.translation.width
         let y = startY + value.translation.height
         switch (x < area.width / 2, y < area.height / 2) {
