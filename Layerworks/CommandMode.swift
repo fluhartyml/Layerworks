@@ -201,9 +201,11 @@ enum CommandMode {
         case "open":
             guard let url = named(nil) else { return no("needs \"file\": a plain name in the job folder") }
             do {
-                let (m, blobs) = try PackageLayout.read(FileWrapper(url: url, options: .immediate))
+                let (m, blobs, skipped) = try PackageLayout.readCounting(FileWrapper(url: url, options: .immediate))
                 d = LayerworksDocument(manifest: m, blobs: blobs)
-                return ok("opened \(url.lastPathComponent) (\(m.canvasWidth) × \(m.canvasHeight), \(m.layers.count) layers)")
+                // Same word the window gives (Grok's should-fix 1): parts left out are named.
+                let left = skipped == 0 ? "" : ", \(skipped) Image Producer part\(skipped == 1 ? "" : "s") couldn't be read"
+                return ok("opened \(url.lastPathComponent) (\(m.canvasWidth) × \(m.canvasHeight), \(m.layers.count) layers\(left))")
             } catch { return no("couldn't open \(url.lastPathComponent): \(error.localizedDescription)") }
 
         case "addImage":

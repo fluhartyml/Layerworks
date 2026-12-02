@@ -210,6 +210,13 @@ struct ContentView: View {
             }
         } message: { Text("The picture is kept. Every History step is erased. This can't be undone.") }
         .onAppear { editor.status = "Opened a \(document.manifest.canvasWidth) × \(document.manifest.canvasHeight) canvas" }
+        .alert(document.skippedOnOpen == 1 ? "1 Part Couldn't Be Opened" : "\(document.skippedOnOpen) Parts Couldn't Be Opened",
+               isPresented: Binding(get: { document.skippedOnOpen > 0 },
+                                    set: { if !$0 { document.skippedOnOpen = 0 } })) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text("This Image Producer picture has parts Layerworks can't read yet, so they aren't on the canvas. The other layers opened normally.")
+        }
     }
 
     // REM: .bottomBar never appeared in the document view on the Duo simulator (layout check

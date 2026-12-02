@@ -55,6 +55,10 @@ final class LayerworksDocument: ReferenceFileDocument {
     /// The picture as shown, redrawn when the layers change.
     @Published private(set) var rendered: CGImage?
 
+    /// Image Producer parts this file had that Layerworks could not bring across. Shown once when
+    /// the file opens, so nothing disappears without a word (Grok's build 36 audit, should-fix 1).
+    @Published var skippedOnOpen = 0
+
     /// Warn past this much History (Blueprint 037: 250 MB).
     static let historyWarningBytes = 250 * 1024 * 1024
 
@@ -73,10 +77,11 @@ final class LayerworksDocument: ReferenceFileDocument {
     }
 
     nonisolated init(configuration: ReadConfiguration) throws {
-        let (manifest, blobs) = try PackageLayout.read(configuration.file)
+        let (manifest, blobs, skipped) = try PackageLayout.readCounting(configuration.file)
         _manifest = Published(initialValue: manifest)
         _blobs = Published(initialValue: blobs)
         _rendered = Published(initialValue: nil)
+        _skippedOnOpen = Published(initialValue: skipped)
     }
 
     func snapshot(contentType: UTType) throws -> ProjectSnapshot {

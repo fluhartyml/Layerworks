@@ -216,6 +216,8 @@ nonisolated enum ImageProducerImport {
         var center: [Double]?
         var scale: Double?
         var rotationDegrees: Double?
+        /// Width ÷ height of the layer's content; nil = square (Image Producer's legacy default).
+        var contentAspect: Double?
     }
 
     /// Swift's coding of `enum ElementContent { case pixels(_), image(_), text(_), symbol(_) }`.
@@ -279,18 +281,23 @@ nonisolated enum ImageProducerImport {
         }
     }
 
-    /// The manifest plus the pictures it brings in, keyed the way `PackageLayout` stores them.
-    static func manifest(from data: Data) throws -> (ProjectManifest, [String: Data]) {
+    /// The manifest plus the pictures it brings in, keyed the way `PackageLayout` stores them, and
+    /// how many elements could not be brought across.
+    /// REM: Grok's build 36 audit 2026-12-02 12:40, should-fix 1: "Unknown elements are dropped
+    /// silently ... Consider counting them and telling the person on open." The count reaches the
+    /// document, which says so when the file opens.
+    static func manifest(from data: Data) throws -> (ProjectManifest, [String: Data], skipped: Int) {
         let old = try JSONDecoder().decode(Manifest.self, from: data)
         let width = old.canvasWidth ?? old.canvasSize ?? 1024
         let height = old.canvasHeight ?? old.canvasSize ?? 1024
         var blobs: [String: Data] = [:]
+        var skipped = 0
         let layers = (old.layers ?? []).map { o in
             var layer = Layer(id: o.id ?? UUID(), name: o.name, role: o.role.role,
                               isVisible: o.isVisible ?? true, opacity: o.opacity ?? 1,
                               linkGroup: o.linkGroup, fillHex: o.role.fillHex, image: nil)
             if layer.role == .content {
-                content(of: o, into: &layer, width: width, height: height, blobs: &blobs)
+                skipped += content(of: o, into: &layer, width: width, height: height, blobs: &blobs)
             }
             return layer
         }
@@ -298,7 +305,7 @@ nonisolated enum ImageProducerImport {
                                        ppi: Int((old.ppi ?? 72).rounded()),
                                        layers: layers.isEmpty ? Layer.newPicture() : layers)
         manifest.palette = Palette.normalized(old.palette ?? Palette.starting)
-        return (manifest, blobs)
+        return (manifest, blobs, skipped)
     }
 
     /// One element drawn ready to place: its picture, its frame in canvas pixels, and what keeps
@@ -311,8 +318,10 @@ nonisolated enum ImageProducerImport {
         var text: TextContent?
     }
 
+    /// Returns how many of the layer's elements could not be drawn (unknown kind or unreadable).
+    @discardableResult
     private static func content(of o: OldLayer, into layer: inout Layer, width: Int, height: Int,
-                                blobs: inout [String: Data]) {
+                                blobs: inout [String: Data]) -> Int {
         let t = o.transform
         let cx = (t?.center?.first ?? 0.5) * Double(width)
         let cy = ((t?.center?.count ?? 0) > 1 ? t!.center![1] : 0.5) * Double(height)
@@ -341,7 +350,17 @@ nonisolated enum ImageProducerImport {
             case .text(let old):
                 var text = TextContent(string: old.string ?? "A")
                 if let f = old.fontName, f != "SF Pro" { text.fontName = f }
-                text.size = (old.sizeFraction ?? 0.8) * Double(min(width, height))
+                // REM: Grok's build 36 audit 2026-12-02 12:40, should-fix 3 ("Text placement uses
+                // the rendered text image's size ... confirm it lands where Image Producer puts
+                // it"). Image Producer's TextElementView ignores sizeFraction: the font size is the
+                // text box's height (contentSize.height × short edge), shrunk until the text fits
+                // the box (.minimumScaleFactor), centered on the layer's center. Same here.
+                let aspect = t?.contentAspect ?? 1
+                let scale = t?.scale ?? 1
+                let ref = Double(min(width, height))
+                let boxW = (aspect >= 1 ? scale : scale * aspect) * ref
+                let boxH = (aspect >= 1 ? scale / aspect : scale) * ref
+                text.size = max(1, boxH)
                 text.colorHex = old.colorHex ?? "#000000"
                 text.bold = old.bold ?? false
                 text.italic = old.italic ?? false
@@ -350,7 +369,14 @@ nonisolated enum ImageProducerImport {
                     text.outlineHex = old.outlineColorHex ?? "#000000"
                     text.outlineWidth = old.outlineWidth ?? 2
                 }
-                guard let image = ContentRender.text(text), let png = Compositor.pngData(image) else { return nil }
+                guard var image = ContentRender.text(text) else { return nil }
+                let fit = min(1, boxW / Double(max(image.width, 1)), boxH / Double(max(image.height, 1)))
+                if fit < 1 {
+                    text.size = max(1, text.size * fit)
+                    guard let smaller = ContentRender.text(text) else { return nil }
+                    image = smaller
+                }
+                guard let png = Compositor.pngData(image) else { return nil }
                 let frame = PixelRect(x: Int((cx - Double(image.width) / 2).rounded()),
                                       y: Int((cy - Double(image.height) / 2).rounded()),
                                       width: image.width, height: image.height)
@@ -360,6 +386,7 @@ nonisolated enum ImageProducerImport {
             }
         }
 
+        let skipped = (o.elements ?? []).count - placed.count
         if placed.count == 1, let p = placed.first {
             let key = PackageLayout.hash(p.png)
             blobs[key] = p.png
@@ -372,7 +399,7 @@ nonisolated enum ImageProducerImport {
             // Several elements on one layer: flatten them, bottom to top, into one canvas picture.
             guard let ctx = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
                                       space: CGColorSpace(name: CGColorSpace.sRGB)!,
-                                      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return }
+                                      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return skipped + placed.count }
             let rect = CGRect(x: 0, y: 0, width: width, height: height)
             for p in placed {
                 var temp = Layer(name: "", role: .content)
@@ -381,11 +408,12 @@ nonisolated enum ImageProducerImport {
                 Compositor.drawPicture(p.picture, layer: temp, canvasWidth: width, canvasHeight: height,
                                        in: ctx, rect: rect)
             }
-            guard let flat = ctx.makeImage(), let png = Compositor.pngData(flat) else { return }
+            guard let flat = ctx.makeImage(), let png = Compositor.pngData(flat) else { return skipped + placed.count }
             let key = PackageLayout.hash(png)
             blobs[key] = png
             layer.image = key
         }
+        return skipped
     }
 }
 
@@ -403,12 +431,20 @@ nonisolated enum PackageLayout {
 
     /// Reads a package: a Layerworks manifest, or an Image Producer one.
     static func read(_ wrapper: FileWrapper) throws -> (ProjectManifest, [String: Data]) {
+        let (manifest, blobs, _) = try readCounting(wrapper)
+        return (manifest, blobs)
+    }
+
+    /// `read`, plus how many Image Producer elements could not be brought across (0 for a
+    /// Layerworks file).
+    static func readCounting(_ wrapper: FileWrapper) throws -> (ProjectManifest, [String: Data], skipped: Int) {
         guard wrapper.isDirectory,
               let data = wrapper.fileWrappers?[manifestName]?.regularFileContents else {
             throw CocoaError(.fileReadCorruptFile)
         }
         let manifest: ProjectManifest
         var blobs: [String: Data] = [:]
+        var skipped = 0
         if let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
            object["layerworksFormat"] != nil {
             let decoder = JSONDecoder()
@@ -416,7 +452,7 @@ nonisolated enum PackageLayout {
             manifest = try decoder.decode(ProjectManifest.self, from: data)
         } else {
             // An Image Producer file carries its pictures inside the manifest.
-            (manifest, blobs) = try ImageProducerImport.manifest(from: data)
+            (manifest, blobs, skipped) = try ImageProducerImport.manifest(from: data)
         }
         for (name, file) in wrapper.fileWrappers?[imagesFolder]?.fileWrappers ?? [:] {
             if let bytes = file.regularFileContents {
@@ -429,7 +465,7 @@ nonisolated enum PackageLayout {
                 blobs[(name as NSString).deletingPathExtension] = bytes
             }
         }
-        return (manifest, blobs)
+        return (manifest, blobs, skipped)
     }
 
     static func wrapper(for manifest: ProjectManifest, blobs: [String: Data]) throws -> FileWrapper {
