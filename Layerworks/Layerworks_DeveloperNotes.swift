@@ -38,5 +38,15 @@
 //  - Final folder (scaffolded at ~/Developer.complex/NightGard/Layerworks).
 //  - File type / document model.
 //
+//  IMAGE PRODUCER IMPORT — KNOWN LIMITS (2026-12-02, build 36; Grok's audit 12:40)
+//  ----------------------------------------------------------------------------
+//  - A layer with ONE element keeps it as its own picture, symbol or text layer:
+//    movable and editable at full quality.
+//  - A layer with SEVERAL elements is flattened into one canvas-sized picture.
+//    Those pieces can't be moved or edited separately after the import.
+//    (Grok should-fix 2: noted here, not changed.)
+//  - Element kinds the reader doesn't know are left out; the document counts them
+//    and an alert names how many when the file opens (should-fix 1).
+//
 
 import Foundation
