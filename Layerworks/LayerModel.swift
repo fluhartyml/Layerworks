@@ -183,8 +183,14 @@ nonisolated struct ProjectManifest: Codable, Equatable, Sendable {
 
 /// Reads an Image Producer manifest. REM: this is a READER of its saved format, not a copy of
 /// its code. Layer names, order, roles, background fills, visibility, opacity and links come
-/// across now. Each layer's drawn contents (text, shapes, pixel art, photos) are Image
-/// Producer "elements"; they come across as the matching tool is built (step 4).
+/// across, and so does what each layer DRAWS (its "elements").
+/// REM: his word 2026-12-02 10:2x: "i have layeworks on my ipad and the canvas is empty while all
+/// the layers have green eyeballs" → "yes fix it". Until then every layer came in with no picture,
+/// and editing such a file would have saved over the art. Placement follows Image Producer's
+/// compositor (ImageCompositeView.elementView): a picture or symbol fits a square box whose side is
+/// scale × the canvas's short edge, centered at center × canvas size, turned clockwise by
+/// rotationDegrees; pixel art fills the whole canvas. One element keeps its own pixels in a frame
+/// (stays movable at full quality); a layer holding several is flattened into one canvas picture.
 nonisolated enum ImageProducerImport {
     struct Manifest: Decodable {
         var canvasSize: Int?
@@ -202,6 +208,57 @@ nonisolated enum ImageProducerImport {
         var opacity: Double?
         var linkGroup: UUID?
         var role: OldRole
+        var transform: OldTransform?
+        var elements: [OldElement]?
+    }
+
+    struct OldTransform: Decodable {
+        var center: [Double]?
+        var scale: Double?
+        var rotationDegrees: Double?
+    }
+
+    /// Swift's coding of `enum ElementContent { case pixels(_), image(_), text(_), symbol(_) }`.
+    /// An element this reader doesn't know decodes as `.unknown` instead of failing the file.
+    struct OldElement: Decodable {
+        enum Kind { case picture(Data, pixelArt: Bool), symbol(name: String, tintHex: String), text(OldText), unknown }
+        var kind: Kind = .unknown
+        private enum Keys: String, CodingKey { case content }
+        private enum KindKeys: String, CodingKey { case pixels, image, text, symbol }
+        private enum PayloadKeys: String, CodingKey { case _0 }
+        private struct PNG: Decodable { var pngData: Data? }
+        private struct Symbol: Decodable { var systemName: String?; var tintHex: String? }
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: Keys.self)
+            guard let k = try? c.nestedContainer(keyedBy: KindKeys.self, forKey: .content) else { return }
+            func payload<T: Decodable>(_ key: KindKeys, _ type: T.Type) -> T? {
+                (try? k.nestedContainer(keyedBy: PayloadKeys.self, forKey: key))
+                    .flatMap { try? $0.decode(T.self, forKey: ._0) }
+            }
+            if let p = payload(.image, PNG.self), let d = p.pngData, !d.isEmpty {
+                kind = .picture(d, pixelArt: false)
+            } else if let p = payload(.pixels, PNG.self), let d = p.pngData, !d.isEmpty {
+                kind = .picture(d, pixelArt: true)
+            } else if let s = payload(.symbol, Symbol.self), let name = s.systemName {
+                kind = .symbol(name: name, tintHex: s.tintHex ?? "#000000")
+            } else if let t = payload(.text, OldText.self) {
+                kind = .text(t)
+            }
+        }
+    }
+
+    struct OldText: Decodable {
+        var string: String?
+        var fontName: String?
+        /// Point size as a fraction of the canvas's short edge.
+        var sizeFraction: Double?
+        var colorHex: String?
+        var bold: Bool?
+        var italic: Bool?
+        var underline: Bool?
+        var outline: Bool?
+        var outlineWidth: Double?
+        var outlineColorHex: String?
     }
 
     /// Swift's coding of `case background(_ role: BackgroundRole, fillHex: String?)` / `case content`.
@@ -222,20 +279,113 @@ nonisolated enum ImageProducerImport {
         }
     }
 
-    static func manifest(from data: Data) throws -> ProjectManifest {
+    /// The manifest plus the pictures it brings in, keyed the way `PackageLayout` stores them.
+    static func manifest(from data: Data) throws -> (ProjectManifest, [String: Data]) {
         let old = try JSONDecoder().decode(Manifest.self, from: data)
         let width = old.canvasWidth ?? old.canvasSize ?? 1024
         let height = old.canvasHeight ?? old.canvasSize ?? 1024
+        var blobs: [String: Data] = [:]
         let layers = (old.layers ?? []).map { o in
-            Layer(id: o.id ?? UUID(), name: o.name, role: o.role.role,
-                  isVisible: o.isVisible ?? true, opacity: o.opacity ?? 1,
-                  linkGroup: o.linkGroup, fillHex: o.role.fillHex, image: nil)
+            var layer = Layer(id: o.id ?? UUID(), name: o.name, role: o.role.role,
+                              isVisible: o.isVisible ?? true, opacity: o.opacity ?? 1,
+                              linkGroup: o.linkGroup, fillHex: o.role.fillHex, image: nil)
+            if layer.role == .content {
+                content(of: o, into: &layer, width: width, height: height, blobs: &blobs)
+            }
+            return layer
         }
         var manifest = ProjectManifest(canvasWidth: width, canvasHeight: height,
                                        ppi: Int((old.ppi ?? 72).rounded()),
                                        layers: layers.isEmpty ? Layer.newPicture() : layers)
         manifest.palette = Palette.normalized(old.palette ?? Palette.starting)
-        return manifest
+        return (manifest, blobs)
+    }
+
+    /// One element drawn ready to place: its picture, its frame in canvas pixels, and what keeps
+    /// it editable in Layerworks (a symbol or text layer).
+    private struct Placed {
+        var picture: CGImage
+        var png: Data
+        var frame: PixelRect?
+        var symbol: SymbolContent?
+        var text: TextContent?
+    }
+
+    private static func content(of o: OldLayer, into layer: inout Layer, width: Int, height: Int,
+                                blobs: inout [String: Data]) {
+        let t = o.transform
+        let cx = (t?.center?.first ?? 0.5) * Double(width)
+        let cy = ((t?.center?.count ?? 0) > 1 ? t!.center![1] : 0.5) * Double(height)
+        let box = (t?.scale ?? 1) * Double(min(width, height))
+        let rotation = t?.rotationDegrees ?? 0
+
+        /// Image Producer's `.scaledToFit()` inside the square box, centered on the layer's center.
+        func fitted(_ w: Int, _ h: Int) -> PixelRect {
+            let s = box / Double(max(w, h, 1))
+            let fw = max(1, Int((Double(w) * s).rounded())), fh = max(1, Int((Double(h) * s).rounded()))
+            return PixelRect(x: Int((cx - Double(fw) / 2).rounded()), y: Int((cy - Double(fh) / 2).rounded()),
+                             width: fw, height: fh)
+        }
+
+        let placed: [Placed] = (o.elements ?? []).compactMap { e in
+            switch e.kind {
+            case .picture(let data, let pixelArt):
+                guard let image = Compositor.decode(data) else { return nil }
+                // Pixel art fills the whole canvas (frame nil), as in Image Producer.
+                return Placed(picture: image, png: data, frame: pixelArt ? nil : fitted(image.width, image.height))
+            case .symbol(let name, let tint):
+                let s = SymbolContent(name: name, colorHex: tint)
+                guard let image = ContentRender.symbol(s, points: CGFloat(box)),
+                      let png = Compositor.pngData(image) else { return nil }
+                return Placed(picture: image, png: png, frame: fitted(image.width, image.height), symbol: s)
+            case .text(let old):
+                var text = TextContent(string: old.string ?? "A")
+                if let f = old.fontName, f != "SF Pro" { text.fontName = f }
+                text.size = (old.sizeFraction ?? 0.8) * Double(min(width, height))
+                text.colorHex = old.colorHex ?? "#000000"
+                text.bold = old.bold ?? false
+                text.italic = old.italic ?? false
+                text.underline = old.underline ?? false
+                if old.outline == true {
+                    text.outlineHex = old.outlineColorHex ?? "#000000"
+                    text.outlineWidth = old.outlineWidth ?? 2
+                }
+                guard let image = ContentRender.text(text), let png = Compositor.pngData(image) else { return nil }
+                let frame = PixelRect(x: Int((cx - Double(image.width) / 2).rounded()),
+                                      y: Int((cy - Double(image.height) / 2).rounded()),
+                                      width: image.width, height: image.height)
+                return Placed(picture: image, png: png, frame: frame, text: text)
+            case .unknown:
+                return nil
+            }
+        }
+
+        if placed.count == 1, let p = placed.first {
+            let key = PackageLayout.hash(p.png)
+            blobs[key] = p.png
+            layer.image = key
+            layer.frame = p.frame
+            layer.rotation = (rotation == 0 || p.frame == nil) ? nil : rotation
+            layer.symbol = p.symbol
+            layer.text = p.text
+        } else if placed.count > 1 {
+            // Several elements on one layer: flatten them, bottom to top, into one canvas picture.
+            guard let ctx = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
+                                      space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return }
+            let rect = CGRect(x: 0, y: 0, width: width, height: height)
+            for p in placed {
+                var temp = Layer(name: "", role: .content)
+                temp.frame = p.frame
+                temp.rotation = p.frame == nil ? nil : rotation
+                Compositor.drawPicture(p.picture, layer: temp, canvasWidth: width, canvasHeight: height,
+                                       in: ctx, rect: rect)
+            }
+            guard let flat = ctx.makeImage(), let png = Compositor.pngData(flat) else { return }
+            let key = PackageLayout.hash(png)
+            blobs[key] = png
+            layer.image = key
+        }
     }
 }
 
@@ -258,15 +408,16 @@ nonisolated enum PackageLayout {
             throw CocoaError(.fileReadCorruptFile)
         }
         let manifest: ProjectManifest
+        var blobs: [String: Data] = [:]
         if let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
            object["layerworksFormat"] != nil {
             let decoder = JSONDecoder()
             decoder.dateDecodingStrategy = .iso8601
             manifest = try decoder.decode(ProjectManifest.self, from: data)
         } else {
-            manifest = try ImageProducerImport.manifest(from: data)
+            // An Image Producer file carries its pictures inside the manifest.
+            (manifest, blobs) = try ImageProducerImport.manifest(from: data)
         }
-        var blobs: [String: Data] = [:]
         for (name, file) in wrapper.fileWrappers?[imagesFolder]?.fileWrappers ?? [:] {
             if let bytes = file.regularFileContents {
                 blobs[(name as NSString).deletingPathExtension] = bytes
