@@ -20,23 +20,42 @@ import UIKit
 /// Tells whether this window sits on a device with a hinge (iPhone Duo), using Apple's
 /// UIHingeInteraction (iOS 27.1). His rule: the Duo is told apart by its hinge, not its width.
 struct HingeReader: UIViewRepresentable {
-    @Binding var hasHinge: Bool
+    // REM: nil = not heard yet. The phone bar waits for an answer, so the Duo never shows the
+    // 16e bar while the hinge report is on its way (Grok's risk 3, seen on the Duo sim 12-02).
+    @Binding var hasHinge: Bool?
 
-    func makeUIView(context: Context) -> UIView {
-        let view = UIView(frame: .zero)
+    func makeUIView(context: Context) -> HingeProbeView {
+        let view = HingeProbeView(frame: .zero)
         view.isUserInteractionEnabled = false
-        if #available(iOS 27.1, *) {
-            let binding = $hasHinge
-            let interaction = UIHingeInteraction { _, update in
-                let now = update.hinge != nil
-                if binding.wrappedValue != now { binding.wrappedValue = now }
-            }
-            view.addInteraction(interaction)
+        view.report = { now in
+            if hasHinge != now { hasHinge = now }
         }
         return view
     }
 
-    func updateUIView(_ uiView: UIView, context: Context) {}
+    func updateUIView(_ uiView: HingeProbeView, context: Context) {}
+}
+
+/// Holds Apple's UIHingeInteraction and re-arms it when the view joins a window, so the first
+/// report comes when the picture opens rather than at the next rotation.
+final class HingeProbeView: UIView {
+    var report: ((Bool) -> Void)?
+    private var interaction: UIInteraction?
+
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        guard window != nil else { return }
+        if #available(iOS 27.1, *) {
+            if let old = interaction { removeInteraction(old) }
+            let hinge = UIHingeInteraction { [weak self] _, update in
+                self?.report?(update.hinge != nil)
+            }
+            addInteraction(hinge)
+            interaction = hinge
+        } else {
+            report?(false)
+        }
+    }
 }
 
 /// The tool bar under the canvas on an upright iPhone without a hinge: the frequent tools as

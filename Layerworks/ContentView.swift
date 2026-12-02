@@ -40,9 +40,9 @@ struct ContentView: View {
     private var isCompactWidth: Bool { horizontalSize == .compact || verticalSize == .compact }
     private var isCompactHeight: Bool { verticalSize == .compact }
     // Grok 19:48: the upright iPhone with no hinge gets the bottom tool bar; the Duo never does.
-    @State private var hasHinge = false
+    @State private var hasHinge: Bool? = nil
     private var usesPhoneToolBar: Bool {
-        horizontalSize == .compact && verticalSize == .regular && !hasHinge && !editor.focusMode
+        horizontalSize == .compact && verticalSize == .regular && hasHinge == false && !editor.focusMode
     }
     #else
     private var isCompactWidth: Bool { false }

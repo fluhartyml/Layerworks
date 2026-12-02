@@ -16,7 +16,7 @@ import UniformTypeIdentifiers
 // Only finished tools are in the box (his rule: no placeholders) — each step-4 slice adds its own.
 
 enum Tool: String, CaseIterable, Identifiable {
-    case canvas, palette, move, selection, mask, bucket, pen, eraser, eyedropper, text, symbol, image, playground, layer, cutout, lasso, adjust, camera
+    case canvas, palette, bucket, move, selection, mask, pen, eraser, eyedropper, text, symbol, image, playground, layer, cutout, lasso, adjust, camera
     var id: String { rawValue }
 
     var title: String {
@@ -177,8 +177,11 @@ extension Tool {
     /// Which tools stay visible when the toolbar runs short (the Duo's side bar, a narrow
     /// window); the system's overflow holds the rest (HIG, Toolbars).
     var visibilityPriority: ToolbarItemVisibilityPriority {
+        // REM: his word 12-02 09:3x: "canvas palette mask and text are more important" — they
+        // lead. His 09:4x: "the palette and paintdrop are related so why are they so far apart?" —
+        // the Paint Bucket sits beside Palette and stays up front with it. Pen fills the rest.
         switch self {
-        case .pen, .eraser, .bucket, .eyedropper, .selection, .move: .high
+        case .canvas, .palette, .bucket, .mask, .text, .pen: .high
         case .playground, .cutout, .camera, .adjust, .lasso: .low
         default: .automatic
         }
