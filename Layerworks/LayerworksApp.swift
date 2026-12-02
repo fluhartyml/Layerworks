@@ -73,6 +73,7 @@ struct ZoomCommands: Commands {
             Button("Fit Width") { editor?.fitWidth() }
                 .keyboardShortcut("9")
             Button("Fit to Window") { editor?.fit() }
+                .keyboardShortcut("0", modifiers: [.command, .shift])
             Button(editor?.focusMode == true ? "Exit Canvas Focus" : "Canvas Focus") {
                 editor?.toggleFocusMode()
             }

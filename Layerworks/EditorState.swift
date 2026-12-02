@@ -18,8 +18,12 @@ final class EditorState: ObservableObject {
     /// Canvas focus mode (Blueprint 029 "full-screen canvas"): hides the zoom panel, status
     /// line and inspector so the canvas gets the whole window.
     @Published var focusMode = false
-    /// Status line along the bottom reports every action (Blueprint 029).
-    @Published var status = "Ready"
+    /// Every action is reported (Blueprint 029). Since 2026-12-01 there is no status row under
+    /// the canvas: VoiceOver hears each one as an announcement, and the Mac shows it in the
+    /// toolbar's status spot.
+    @Published var status = "Ready" {
+        didSet { if status != oldValue { AccessibilityNotification.Announcement(status).post() } }
+    }
     /// The selected layer (036: select the layer first, then use the tool).
     @Published var selectedLayer: UUID?
     /// Layers checked for Merge / Link — never the selection.

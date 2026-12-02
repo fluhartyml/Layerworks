@@ -27,28 +27,50 @@ struct ContentView: View {
     @Environment(\.undoManager) private var undoManager
     // Every setting and pane state persists across launches (his rule).
     @AppStorage("lw.inspector.visible") private var showInspectorWide = true
-    // REM: iPhone only (idiom .phone) — there the inspector is a sheet over the whole window, and
-    // a new picture opened with the canvas and tool box hidden under it (found 2026 NOV 25 by a
-    // Simulator drag test: the stroke landed on the Layers list). On iPhone it starts closed and
-    // opens as a half sheet with the canvas above still usable. Mac and iPad are unchanged.
-    @AppStorage("lw.inspector.visible.phone") private var showInspectorPhone = false
+    // REM: 2026-12-01 16:39 HIS RULING (via Grok) — the Tool / Layer / Image inspector must show
+    // on the Duo too. Layout follows SIZE CLASS, not device (Apple: "Determine layout based on
+    // size classes, not device type"). In a compact width Apple's .inspector is a sheet; it opens
+    // at half height with the canvas above it still usable. Its own setting, starting on.
+    @AppStorage("lw.inspector.visible.compact") private var showInspectorCompact = true
+    @PreviewVisibility private var previewVisible
+    #if os(iOS)
     @State private var showAbout = false
-
-    private var isPhone: Bool {
-        #if os(iOS)
-        UIDevice.current.userInterfaceIdiom == .phone
-        #else
-        false
-        #endif
+    @Environment(\.horizontalSizeClass) private var horizontalSize
+    @Environment(\.verticalSizeClass) private var verticalSize
+    private var isCompactWidth: Bool { horizontalSize == .compact || verticalSize == .compact }
+    private var isCompactHeight: Bool { verticalSize == .compact }
+    // Grok 19:48: the upright iPhone with no hinge gets the bottom tool bar; the Duo never does.
+    @State private var hasHinge = false
+    private var usesPhoneToolBar: Bool {
+        horizontalSize == .compact && verticalSize == .regular && !hasHinge && !editor.focusMode
     }
+    #else
+    private var isCompactWidth: Bool { false }
+    private var isCompactHeight: Bool { false }
+    #endif
 
     private var showInspector: Bool {
-        get { isPhone ? showInspectorPhone : showInspectorWide }
-        nonmutating set { if isPhone { showInspectorPhone = newValue } else { showInspectorWide = newValue } }
+        get { isCompactWidth ? showInspectorCompact : showInspectorWide }
+        nonmutating set { if isCompactWidth { showInspectorCompact = newValue } else { showInspectorWide = newValue } }
     }
 
     var body: some View {
-        VStack(spacing: 0) {
+        // REM: 2026-12-01 HIS RULINGS (16:39, 16:41 via Grok): nothing is stacked under the canvas —
+        // "the space under the canvas is the most valuable space" — and Apple is the tie-breaker.
+        // The hand-built two-row tool box, the zoom row and the status line are retired on every
+        // device. Tools and zoom are Apple's toolbar items, so the system lays them out per size
+        // class: the window toolbar on the Mac, the bottom toolbar on iPhone and iPad, and on the
+        // SIDE of the canvas on the iPhone Duo (HIG, Designing for iPhone Duo).
+        //
+        // REM: on a compact width (iPhone, the Duo) Apple's .inspector becomes a SHEET, and on the
+        // Duo simulator that sheet covered the side toolbar and the bottom of the canvas (layout
+        // check 2026-12-01 16:56). So in a compact width the same inspector content sits in the
+        // window UNDER the canvas (his 16:39 ruling: "underneath the canvas"), beside the
+        // system's side toolbar; in a regular width it is Apple's inspector column.
+        // Compact height (iPhone sideways): no room under the canvas, so the inspector sits
+        // beside it (Grok 15:38 plan: "keep the canvas visible beside tool settings").
+        let stack = isCompactHeight ? AnyLayout(HStackLayout(spacing: 0)) : AnyLayout(VStackLayout(spacing: 0))
+        stack {
             CanvasView(document: document, editor: editor)
                 .overlay(alignment: .topLeading) {
                     // Focus mode keeps one way back on screen (iPhone has no menu bar).
@@ -64,32 +86,24 @@ struct ContentView: View {
                         .padding(12)
                     }
                 }
-            if !editor.focusMode {
-                if isPhone {
-                    // M6: on iPhone (the Duo included) the tools are in Apple's toolbar, and the
-                    // status shares the zoom row — one thin row under the canvas instead of four.
-                    Divider()
-                    ZoomPanel(editor: editor, showsStatus: true)
-                } else {
-                    Divider()
-                    ToolBox(editor: editor)
-                    Divider()
-                    ZoomPanel(editor: editor)
-                    Divider()
-                    StatusLine(editor: editor)
-                }
+            if isCompactWidth && showInspector && !editor.focusMode {
+                Divider()
+                InspectorColumn(document: document, editor: editor)
+                    .frame(maxWidth: isCompactHeight ? 320 : .infinity, maxHeight: .infinity)
             }
         }
+        #if os(iOS)
+        .safeAreaBar(edge: .bottom) {
+            if usesPhoneToolBar { PhoneToolBar(editor: editor) }
+        }
+        .background { HingeReader(hasHinge: $hasHinge) }
+        #endif
         .inspector(isPresented: inspectorBinding) {
             InspectorColumn(document: document, editor: editor)
             .inspectorColumnWidth(min: 260, ideal: 300, max: 400)
-            // Only matters where the inspector is a sheet (iPhone): half height first, the canvas
-            // above it keeps working.
-            .presentationDetents([.medium, .large])
-            .presentationBackgroundInteraction(.enabled(upThrough: .medium))
         }
         .toolbar {
-            // 030: on the document bar, Export and Share only (About is in the app menu).
+            // 030: on the document bar, Export and Share (About is in the Mac's app menu).
             ToolbarItem {
                 Button { editor.exporting = true } label: { Label("Export", systemImage: "square.and.arrow.up.on.square") }
                     .help("Export… (⌘E)")
@@ -100,6 +114,9 @@ struct ContentView: View {
                     Label("Share", systemImage: "square.and.arrow.up")
                 }
                 .help("Share a PNG of the picture")
+            }
+            if !editor.focusMode {
+                ToolbarItem { zoomMenu }
             }
             ToolbarItem {
                 Button {
@@ -116,31 +133,27 @@ struct ContentView: View {
             ToolbarItem {
                 Button { showAbout = true } label: { Label("About Layerworks", systemImage: "info.circle") }
             }
-            // REM: M6 (Grok 12-01; his 15:10 "why dont you ever follow apples human interface
-            // guidelines?") — on iPhone the tools live in Apple's bottom toolbar, each a labeled
-            // item, so the system lays them out: along the bottom in portrait, and on the SIDE on
-            // the iPhone Duo (HIG, Designing for iPhone Duo). This replaces the Oct 4 Image
-            // Producer ruling of a two-row tool box under the canvas, on iPhone only (his 11-21
-            // word: the HIG wins). iPad and Mac keep the two-row tool box.
-            if isPhone && !editor.focusMode {
-                ToolbarItemGroup(placement: .bottomBar) {
-                    ForEach(Tool.allCases) { tool in
-                        Toggle(isOn: Binding(get: { editor.tool == tool },
-                                             set: { on in
-                                                 guard on else { return }
-                                                 editor.tool = tool
-                                                 editor.status = "\(tool.title) tool"
-                                             })) {
-                            Label { Text(tool.title) } icon: { ToolIcon(tool: tool) }
-                        }
-                        .toggleStyle(.button)
-                        .accessibilityLabel(tool.accessibilityName)
-                    }
-                }
+            #else
+            // Blueprint 029: every action is reported; on the Mac in the toolbar's status spot.
+            ToolbarItem(placement: .status) {
+                StatusMessage(editor: editor).lineLimit(1).foregroundStyle(.secondary)
             }
             #endif
+            if !editor.focusMode && !usesPhoneToolBarAnywhere {
+                // Every tool is its own labeled toolbar item (Text and Image keep their art, his
+                // 16:28 ruling). Frequent tools have high visibility priority, so when space runs
+                // short the system's own overflow holds the rare ones — no custom More menu.
+                ForEach(Tool.allCases) { tool in
+                    ToolbarItem(placement: Self.toolPlacement) {
+                        ToolItemButton(tool: tool, editor: editor)
+                    }
+                    .visibilityPriority(tool.visibilityPriority)
+                }
+            }
         }
+        #if os(iOS)
         .sheet(isPresented: $showAbout) { AboutSheet() }
+        #endif
         .focusedSceneObject(editor)
         .focusedSceneObject(document)
         // 074: the single-letter tool keys. The Tools menu shows them (Apple's key equivalents),
@@ -199,87 +212,44 @@ struct ContentView: View {
         .onAppear { editor.status = "Opened a \(document.manifest.canvasWidth) × \(document.manifest.canvasHeight) canvas" }
     }
 
+    // REM: .bottomBar never appeared in the document view on the Duo simulator (layout check
+    // 2026-12-01 17:49), so the tools share the main toolbar, which the Duo places on the side.
+    static let toolPlacement: ToolbarItemPlacement = .automatic
+
+    /// The upright 16e carries its tools in PhoneToolBar instead (PhoneToolBar.swift).
+    private var usesPhoneToolBarAnywhere: Bool {
+        #if os(iOS)
+        usesPhoneToolBar
+        #else
+        false
+        #endif
+    }
+
+    /// Zoom in Apple's toolbar as one menu (it was a row under the canvas): the label shows the
+    /// level; Fit to Window brings back the sticky fit.
+    private var zoomMenu: some View {
+        Menu {
+            Button("Zoom In", systemImage: "plus.magnifyingglass") { editor.zoomIn() }
+            Button("Zoom Out", systemImage: "minus.magnifyingglass") { editor.zoomOut() }
+            Button("Actual Size", systemImage: "1.magnifyingglass") { editor.actualSize() }
+            Button("Fit Width", systemImage: "arrow.left.and.right") { editor.fitWidth() }
+            Button("Fit to Window", systemImage: "aspectratio") { editor.fit() }
+            Divider()
+            Toggle(isOn: $previewVisible) { Label("Floating Preview", systemImage: "photo.on.rectangle") }
+            Button("Canvas Focus", systemImage: "arrow.up.left.and.arrow.down.right") { editor.toggleFocusMode() }
+        } label: {
+            Label("Zoom \(editor.zoomText)", systemImage: "magnifyingglass")
+        }
+        .help("Zoom")
+        .accessibilityIdentifier("Zoom level")
+        .accessibilityLabel("Zoom level")
+        .accessibilityValue(editor.zoomText)
+    }
+
     /// Focus mode hides the inspector without forgetting whether it was open.
     private var inspectorBinding: Binding<Bool> {
-        Binding(get: { showInspector && !editor.focusMode },
+        Binding(get: { showInspector && !editor.focusMode && !isCompactWidth },
                 set: { if !editor.focusMode { showInspector = $0 } })
-    }
-}
-
-/// Blueprint 029: the Zoom panel — zoom out, the tappable zoom level (back to 100%), zoom in,
-/// fit width, canvas focus, and the floating-preview switch.
-struct ZoomPanel: View {
-    @ObservedObject var editor: EditorState
-    /// iPhone: the status message rides in this row instead of a row of its own.
-    var showsStatus = false
-    @PreviewVisibility private var previewVisible
-
-    var body: some View {
-        HStack(spacing: 4) {
-            panelButton("Zoom Out", "minus.magnifyingglass") { editor.zoomOut() }
-            Button(editor.zoomText) { editor.actualSize() }
-                .buttonStyle(.borderless)
-                .monospacedDigit()
-                .frame(minWidth: 64, minHeight: 44)
-                .contentShape(Rectangle())
-                .help("Back to 100%")
-                .accessibilityLabel("Zoom level")
-                .accessibilityValue(editor.zoomText)
-                .accessibilityHint("Returns to 100%")
-            panelButton("Zoom In", "plus.magnifyingglass") { editor.zoomIn() }
-            panelButton("Fit Width", "arrow.left.and.right") { editor.fitWidth() }
-            panelButton("Fit to Window", "aspectratio") { editor.fit() }
-            if showsStatus {
-                StatusMessage(editor: editor)
-                    .font(.callout)
-                    .lineLimit(1)
-                    .frame(maxWidth: .infinity)
-            } else {
-                Spacer(minLength: 0)
-            }
-            // M4: not "pip" — to Apple users that means Picture in Picture.
-            Toggle(isOn: $previewVisible) {
-                Label("Preview", systemImage: "photo.on.rectangle")
-            }
-            .toggleStyle(.button)
-            .frame(minHeight: 44)
-            .help("Floating preview")
-            .accessibilityLabel("Floating preview")
-            .onChange(of: previewVisible) { _, on in
-                editor.status = on ? "Floating preview on" : "Floating preview off"
-            }
-            panelButton("Canvas Focus", "arrow.up.left.and.arrow.down.right") { editor.toggleFocusMode() }
-        }
-        .labelStyle(.iconOnly)
-        .padding(.horizontal, 8)
-    }
-
-    private func panelButton(_ title: String, _ symbol: String,
-                             action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Label(title, systemImage: symbol)
-                .frame(minWidth: 44, minHeight: 44)
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.borderless)
-        .help(title)
-    }
-}
-
-/// Blueprint 029: the status line along the bottom reports every action.
-/// REM: M5 (Grok 12-01, his yes 16:0x) — the build line moved off the editing screen. His
-/// standing order (every build shows its commit number) is kept one tap away: the Mac's
-/// Layerworks ▸ About Layerworks, and the About button on the iPhone / iPad toolbar.
-struct StatusLine: View {
-    @ObservedObject var editor: EditorState
-
-    var body: some View {
-        StatusMessage(editor: editor)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .font(.callout)
-            .lineLimit(1)
-            .padding(.horizontal, 12)
-            .padding(.vertical, 6)
     }
 }
 
@@ -293,6 +263,7 @@ struct StatusMessage: View {
     }
 }
 
+#if os(iOS)
 /// The About sheet on iPhone and iPad (M5): name, version, build and commit.
 struct AboutSheet: View {
     @Environment(\.dismiss) private var dismiss
@@ -315,6 +286,7 @@ struct AboutSheet: View {
         .presentationDetents([.medium, .large])
     }
 }
+#endif
 
 #Preview {
     ContentView(document: LayerworksDocument())
@@ -337,12 +309,14 @@ struct InspectorColumn: View {
             .frame(minHeight: 180, idealHeight: 260)
     }
     #else
+    // Tool settings and Layers / History share the height evenly; neither can be squeezed
+    // out (the Duo layout check, 2026-12-01, found the tool settings at zero height).
     VStack(spacing: 0) {
         ToolInspector(document: document, editor: editor)
-            .frame(maxHeight: .infinity)
+            .frame(minHeight: 160, maxHeight: .infinity)
         Divider()
         LayersAndHistory(document: document, editor: editor)
-            .frame(minHeight: 280)
+            .frame(minHeight: 160, maxHeight: .infinity)
     }
     #endif
     }

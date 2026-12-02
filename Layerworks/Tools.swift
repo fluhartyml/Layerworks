@@ -8,9 +8,10 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
-// REM: Blueprint 029 / 007 — the tool box sits under the canvas in TWO rows (locked 2026-11-25:
-// "Claude must make two rows work on the 390-pt 16e and the closed Duo, not fall back to three").
-// The chosen tool is tinted; on the Mac, hover shows its name. The icons are Image Producer's
+// REM: 2026-12-01 HIS RULINGS (16:39 / 16:41 via Grok): "apple needs to be the tie breaker NOT me";
+// nothing under the canvas. The two-row tool box under the canvas (locked 2026-11-25) is RETIRED:
+// every tool is an Apple toolbar item (ToolItemButton), laid out by the system on each device.
+// The chosen tool is drawn prominent; on the Mac, hover shows its name. The icons are Image Producer's
 // HYBRID strip (see REM on `asset`): SF Symbols, plus Text and Image's own art byte for byte.
 // Only finished tools are in the box (his rule: no placeholders) — each step-4 slice adds its own.
 
@@ -137,83 +138,47 @@ struct ToolIcon: View {
     @AppStorage("lw.cam.animate") private var animating = false
     var body: some View {
         if let asset = tool.asset {
-            Image(asset).resizable().scaledToFit()
+            Image(asset).resizable().scaledToFit().frame(width: 24, height: 24)
         } else {
             Image(systemName: tool.symbol(animating: animating))
         }
     }
 }
 
-extension EditorState {
-    static let toolSize: CGFloat = 44
-}
-
-struct ToolBox: View {
-    @ObservedObject var editor: EditorState
-    @State private var width: CGFloat = 0
-
-    var body: some View {
-        let tools = Tool.allCases
-        // One row while every tool fits at 44 pt; otherwise exactly two rows, never three.
-        let oneRow = CGFloat(tools.count) * (EditorState.toolSize + 4) <= width
-        let perRow = oneRow ? tools.count : Int((Double(tools.count) / 2).rounded(.up))
-        let rows = stride(from: 0, to: tools.count, by: max(perRow, 1)).map {
-            Array(tools[$0..<min($0 + perRow, tools.count)])
-        }
-        // 44 pt where the width allows; on a narrow phone the row shares the width evenly (007).
-        let side = width > 0 ? min(EditorState.toolSize, (width - 8) / CGFloat(max(perRow, 1)) - 4)
-                             : EditorState.toolSize
-        VStack(spacing: 4) {
-            ForEach(rows.indices, id: \.self) { r in
-                HStack(spacing: 4) {
-                    ForEach(rows[r]) { tool in
-                        ToolButton(tool: tool, editor: editor, side: side)
-                    }
-                }
-            }
-        }
-        .frame(maxWidth: .infinity)
-        .padding(.vertical, 4)
-        .onGeometryChange(for: CGFloat.self, of: { $0.size.width }) { width = $0 }
-    }
-}
-
-struct ToolButton: View {
+/// One tool as an Apple toolbar item. The chosen tool is drawn prominent (Apple's own button
+/// style) and carries the Selected trait; on the Mac, hover shows its name and letter.
+struct ToolItemButton: View {
     let tool: Tool
     @ObservedObject var editor: EditorState
-    let side: CGFloat
-
-    private var chosen: Bool { editor.tool == tool }
-
-    @AppStorage("lw.cam.animate") private var animating = false
-
-    /// Image Producer's tool image, or the SF Symbol it used for tools without one.
-    @ViewBuilder private var icon: some View {
-        if let asset = tool.asset {
-            Image(asset).resizable().scaledToFit()
-        } else {
-            Image(systemName: tool.symbol(animating: animating)).resizable().scaledToFit().padding(4)
-        }
-    }
 
     var body: some View {
-        Button {
+        let chosen = editor.tool == tool
+        let button = Button {
             editor.tool = tool
             editor.status = "\(tool.title) tool"
         } label: {
-            icon
-                .padding(6)
-                .frame(width: side, height: side)
-                .background(chosen ? Color.accentColor.opacity(0.25) : Color.clear,
-                            in: RoundedRectangle(cornerRadius: 8))
-                .overlay(RoundedRectangle(cornerRadius: 8)
-                    .strokeBorder(chosen ? Color.accentColor : Color.clear, lineWidth: 2))
-                .contentShape(Rectangle())
+            Label { Text(tool.title) } icon: { ToolIcon(tool: tool) }
         }
-        .buttonStyle(.plain)
         .help(tool.helpWithLetter)
         .accessibilityLabel(tool.accessibilityName)
         .accessibilityAddTraits(chosen ? .isSelected : [])
+        if chosen {
+            button.buttonStyle(.borderedProminent)
+        } else {
+            button
+        }
+    }
+}
+
+extension Tool {
+    /// Which tools stay visible when the toolbar runs short (the Duo's side bar, a narrow
+    /// window); the system's overflow holds the rest (HIG, Toolbars).
+    var visibilityPriority: ToolbarItemVisibilityPriority {
+        switch self {
+        case .pen, .eraser, .bucket, .eyedropper, .selection, .move: .high
+        case .playground, .cutout, .camera, .adjust, .lasso: .low
+        default: .automatic
+        }
     }
 }
 
@@ -416,7 +381,7 @@ struct CanvasToolView: View {
         document.resizeCanvas(width: w, height: h, undoManager: undoManager)
         sync()
         editor.canvasSize = CGSize(width: w, height: h)
-        editor.fitWhole()
+        editor.fit()
         editor.status = "Canvas is \(document.manifest.canvasWidth) × \(document.manifest.canvasHeight)"
     }
 }

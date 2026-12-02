@@ -150,13 +150,14 @@ struct Checkerboard: View {
     }
 }
 
-/// REM: M4 (Grok 12-01) — on a phone-sized space (either size class compact: iPhone, closed or
-/// landscape Duo) the preview sat over the work and read as a stray white square. There it has
-/// its own switch that starts OFF; the wide setting (Mac, iPad) still starts on. Both persist.
+/// REM: M4 (Grok 12-01) gave phone-sized spaces their own switch, first starting OFF.
+/// REM: 2026-12-01 17:36 HIS WORD (via Grok): "the PiP was supposed to be prepositional" — don't
+/// turn it off; it is a movable overlay that snaps to a corner, like system picture-in-picture.
+/// The phone switch now starts ON (new key, so build 31's stored "off" does not carry over).
 @propertyWrapper
 struct PreviewVisibility: DynamicProperty {
     @AppStorage("lw.preview.visible") private var wide = true
-    @AppStorage("lw.preview.visible.compact") private var compact = false
+    @AppStorage("lw.preview.shown.compact") private var compact = true
     #if os(iOS)
     @Environment(\.horizontalSizeClass) private var h
     @Environment(\.verticalSizeClass) private var v
@@ -180,7 +181,21 @@ struct PreviewVisibility: DynamicProperty {
 struct FloatingPreview: View {
     @ObservedObject var document: LayerworksDocument
     @PreviewVisibility private var visible
-    @AppStorage("lw.preview.corner") private var cornerRaw = Corner.bottomTrailing.rawValue
+    // Grok 17:36: remember its corner per size class. Wide (Mac, iPad) starts bottom right;
+    // phone-sized starts top right, away from the bottom tool bar and the inspector.
+    @AppStorage("lw.preview.corner") private var cornerWide = Corner.bottomTrailing.rawValue
+    @AppStorage("lw.preview.corner.compact") private var cornerCompact = Corner.topTrailing.rawValue
+    #if os(iOS)
+    @Environment(\.horizontalSizeClass) private var h
+    @Environment(\.verticalSizeClass) private var v
+    private var isCompact: Bool { h == .compact || v == .compact }
+    #else
+    private var isCompact: Bool { false }
+    #endif
+    private var cornerRaw: String {
+        get { isCompact ? cornerCompact : cornerWide }
+        nonmutating set { if isCompact { cornerCompact = newValue } else { cornerWide = newValue } }
+    }
     @State private var drag: CGSize = .zero
 
     enum Corner: String, CaseIterable {
@@ -197,8 +212,9 @@ struct FloatingPreview: View {
         var isTop: Bool { self == .topLeading || self == .topTrailing }
     }
 
-    /// Longest side of the preview, in points.
-    private static let maxSide: CGFloat = 160
+    /// Longest side of the preview, in points. On a phone-sized space 160 covered a third of
+    /// the canvas (16e layout check 19:54), so there it is 96 — still a real-size thumbnail.
+    private var maxSide: CGFloat { isCompact ? 96 : 160 }
 
     var body: some View {
         if visible {
@@ -235,7 +251,7 @@ struct FloatingPreview: View {
     private var size: CGSize {
         let w = CGFloat(max(document.manifest.canvasWidth, 1))
         let h = CGFloat(max(document.manifest.canvasHeight, 1))
-        let scale = min(1, Self.maxSide / max(w, h))
+        let scale = min(1, maxSide / max(w, h))
         return CGSize(width: w * scale, height: h * scale)
     }
 
