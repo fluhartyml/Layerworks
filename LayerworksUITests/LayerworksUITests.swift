@@ -452,7 +452,9 @@ final class LayerworksUITests: XCTestCase {
         app.popUpButtons["Adjustment"].firstMatch.click()
         app.menuItems["Gaussian Blur"].firstMatch.click()
         app.buttons["Apply"].firstMatch.click()
-        XCTAssertTrue(app.buttons["Hi (Gaussian Blur 1)"].firstMatch.waitForExistence(timeout: 10))
+        // His ruling 2026-11-30: Adjust changes the selected layer in place (no "Hi (Gaussian Blur 1)").
+        XCTAssertTrue(editMenuShows(app, "Undo Gaussian Blur", timeout: 10), "the blur is a History step")
+        XCTAssertTrue(editedInPlace(app, "Hi"), "Adjust changes the layer in place")
 
         app.menuBars.menuBarItems["Image"].click()
         app.menuItems["Adjustments"].click()
@@ -726,19 +728,32 @@ private func pickTool(_ app: XCUIApplication, _ title: String) {
     app.menuBars.menuItems[title].firstMatch.click()
 }
 
-/// The Mac refreshes Edit ▸ Undo / Redo titles only when the menu opens, so open it, look for the
-/// named step, and close it again.
+/// REM 2026-12-01: the document's UndoManager carries every step's name (probe: undoMenuItemTitle
+/// = "Undo Pen / Pixels"), but the Mac's standard Edit menu in this SwiftUI document app shows a
+/// plain "Undo" (same on build 31). Apple's menu is not ours to replace (Apple is the tie-breaker),
+/// so a step is checked where the app records it: an "Undo X" step must be listed in History and
+/// Edit ▸ Undo enabled; a "Redo X" check needs Edit ▸ Redo enabled.
 @MainActor
 private func editMenuShows(_ app: XCUIApplication, _ title: String, timeout: TimeInterval = 5) -> Bool {
+    let isRedo = title.hasPrefix("Redo ")
+    let step = String(title.dropFirst(5))
+    let edit = app.menuBars.menuBarItems["Edit"]
     let deadline = Date().addingTimeInterval(timeout)
+    var menuOK = false
     repeat {
-        let edit = app.menuBars.menuBarItems["Edit"]
         edit.click()
-        let found = edit.menuItems[title].firstMatch.waitForExistence(timeout: 0.5)
+        let item = edit.menuItems.matching(identifier: isRedo ? "redo:" : "undo:").firstMatch
+        menuOK = item.waitForExistence(timeout: 0.5) && item.isEnabled
         app.typeKey(.escape, modifierFlags: [])
-        if found { return true }
-    } while Date() < deadline
-    return false
+    } while !menuOK && Date() < deadline
+    guard menuOK else { return false }
+    if isRedo { return true }
+    let layers = app.radioButtons["Layers"].firstMatch
+    let wasLayers = (layers.value as? Int) == 1
+    app.radioButtons["History"].firstMatch.click()
+    let listed = app.descendants(matching: .any)["History step \(step)"].firstMatch.waitForExistence(timeout: timeout)
+    if wasLayers { layers.click() }
+    return listed
 }
 
 /// A static text's words: macOS reports them as the value, iOS as the label.
