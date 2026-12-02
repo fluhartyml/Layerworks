@@ -69,8 +69,48 @@ final class LayoutCheckUITests: XCTestCase {
             }
         }
         XCUIDevice.shared.orientation = .portrait
+        sleep(2)
+        checkExportSheetFits(app)
         #endif
     }
+
+    #if os(iOS)
+    // REM: 2026-12-02 13:5x HIS WORD: "its like talking to a dead horse. i tell you something is
+    // wrong with the 16e you fix it and then the next day its all fucked up again". Every bug he
+    // finds on the 16e becomes a line here, so the commit gate catches it coming back.
+    // TestFlight build 27, 16e, 13:13: "the sheet is bunched up" — Export ran off both sides
+    // ("xport", "ormat"). The sheet's labels and buttons must sit inside the window.
+    @MainActor
+    private func checkExportSheetFits(_ app: XCUIApplication) {
+        let export = app.buttons["Export"].firstMatch
+        guard export.waitForExistence(timeout: 5), export.isHittable else {
+            XCTFail("the Export button is on screen"); return
+        }
+        export.tap()
+        let format = app.descendants(matching: .any)["Format"].firstMatch
+        XCTAssertTrue(format.waitForExistence(timeout: 10), "the Export sheet opens")
+        sleep(1)
+        let window = app.windows.firstMatch.frame
+        let cancel = app.buttons["Cancel"].firstMatch
+        let confirm = app.buttons["Export…"].firstMatch
+        for (name, element) in [("Format", format), ("Cancel", cancel), ("Export…", confirm)] {
+            XCTAssertTrue(element.exists, "Export sheet: \(name) is there")
+            let f = element.frame
+            XCTAssertTrue(f.minX >= window.minX - 0.5 && f.maxX <= window.maxX + 0.5,
+                          "Export sheet: \(name) \(f) fits the window \(window)")
+        }
+        let shot = XCUIScreen.main.screenshot()
+        let attachment = XCTAttachment(screenshot: shot)
+        attachment.name = "export-sheet"
+        attachment.lifetime = .keepAlways
+        add(attachment)
+        if let dir = ProcessInfo.processInfo.environment["LW_SHOT_DIR"] {
+            let device = UIDevice.current.name.replacingOccurrences(of: " ", with: "-")
+            try? shot.pngRepresentation.write(to: URL(fileURLWithPath: dir).appendingPathComponent("\(device)-export.png"))
+        }
+        if cancel.exists { cancel.tap() }
+    }
+    #endif
 
     #if os(iOS)
     /// Apple's document launch screen: its Create Document button makes a new picture.
