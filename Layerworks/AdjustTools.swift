@@ -196,9 +196,15 @@ struct AdjustToolView: View {
         guard let id = editor.selectedLayer, let b = result() else { return }
         document.preview = nil
         let name = editor.adjustment == .flip ? "Flip" : editor.adjustment.rawValue
+        // REM: 2026-12-04 HIS YES ("fix levels"): Levels at its starting settings changes no pixel,
+        // so commit() adds no History step — the status must not claim "Applied" then (report what
+        // actually happened). A step is made, and "Applied" said, only when the picture changed.
+        let cursorBefore = document.manifest.historyCursor
+        let stepsBefore = document.manifest.history.count
         if let new = document.applyResult(id, into: b, title: name, undoManager: undoManager) {
             editor.selectedLayer = new
-            editor.status = "Applied \(name)"
+            let changed = document.manifest.historyCursor != cursorBefore || document.manifest.history.count != stepsBefore
+            editor.status = changed ? "Applied \(name)" : "\(name) made no change"
         }
         flipped = nil
     }

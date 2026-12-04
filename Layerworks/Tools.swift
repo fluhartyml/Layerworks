@@ -165,11 +165,29 @@ struct ToolItemButton: View {
         .help(tool.helpWithLetter)
         .accessibilityLabel(tool.accessibilityName)
         .accessibilityAddTraits(chosen ? .isSelected : [])
+        #if os(macOS)
+        // REM: 2026-12-04 HIS YES to build 46, Apple HIG Toolbars: "the system defines hover and
+        // selection state appearances automatically." The chosen tool is a button-style Toggle, so
+        // macOS draws the selection inside its group's capsule; borderedProminent pulled it out
+        // into a capsule of its own.
+        Toggle(isOn: Binding(get: { chosen }, set: { on in
+            guard on else { return }
+            editor.tool = tool
+            editor.status = "\(tool.title) tool"
+        })) {
+            Label { Text(tool.accessibilityName) } icon: { ToolIcon(tool: tool) }
+        }
+        .toggleStyle(.button)
+        .help(tool.helpWithLetter)
+        .accessibilityLabel(tool.accessibilityName)
+        .accessibilityAddTraits(chosen ? .isSelected : [])
+        #else
         if chosen {
             button.buttonStyle(.borderedProminent)
         } else {
             button
         }
+        #endif
     }
 }
 
@@ -202,12 +220,12 @@ extension Tool {
     /// Each inner list is one group he made; a fixed gap between groups makes each its own
     /// capsule. The group names were Claude's labels on the sheet, not his ("i didnt rename the
     /// groups") — they are not shown in the app.
+    /// REM: 2026-12-04 HIS YES to build 46: Apple HIG Toolbars, "Minimize the number of groups …
+    /// aim for a maximum of three." His order is kept; his five tool groups merge into three.
     static let macToolGroups: [[Tool]] = [
-        [.canvas, .layer, .camera, .image, .adjust, .mask],
-        [.playground, .cutout],
+        [.canvas, .layer, .camera, .image, .adjust, .mask, .playground, .cutout],
         [.eyedropper, .palette, .bucket, .pen, .eraser],
-        [.text, .symbol],
-        [.move, .selection, .lasso],
+        [.text, .symbol, .move, .selection, .lasso],
     ]
 
     /// REM: 2026-12-04 HIS WORD: "not all shown tools are useful every day" and "lets also set up

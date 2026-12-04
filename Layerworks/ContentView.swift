@@ -125,6 +125,8 @@ struct ContentView: View {
         // REM: his 12-02 13:58 "two book spines": on the upright iPhone the tool and layer names sit
         // in Apple's navigation subtitle, not in two rows above Layers / History.
         .navigationSubtitle(namesInSubtitle ? phoneSubtitle : "")
+        #else
+        .navigationSubtitle(editor.status)
         #endif
         .inspector(isPresented: inspectorBinding) {
             InspectorColumn(document: document, editor: editor)
@@ -171,15 +173,12 @@ struct ContentView: View {
                 Button { showAbout = true } label: { Label("About Layerworks", systemImage: "info.circle") }
             }
             #else
-            // Blueprint 029: every action is reported; on the Mac in the toolbar's status spot.
-            ToolbarItem(id: "status", placement: .status) {
-                // REM: 2026-12-02 14:05 HIS WORD (via Grok): "I hate truncated sentences" — the status
-                // wraps; it is never cut off with "…".
-                // REM: 2026-12-04 16:2x HIS WORD: "that title pill needs to be wider and the text
-                // inside should fit the width so its one line" — the pill sizes to its message, one
-                // line, never wrapped or cut ("Image Playground tool" was wrapping to three lines).
-                StatusMessage(editor: editor).lineLimit(1).fixedSize().foregroundStyle(.secondary)
-            }
+            // Blueprint 029: every action is reported. REM: 2026-12-04 HIS YES to build 46 — on the
+            // Mac the report is the window's subtitle (Apple's standard place), not a toolbar pill:
+            // Apple HIG Toolbars lists title, navigation and actions only, and says "avoid layouts
+            // that cause toolbar items to overflow by default" (build 45's growing pill could).
+            // Kept from the pill: 2026-12-02 14:05 HIS WORD (via Grok) "I hate truncated sentences",
+            // and 12-04 16:2x "the text inside should fit the width so its one line".
             #endif
             if !editor.focusMode && !usesPhoneToolBarAnywhere {
                 // Every tool is its own labeled toolbar item (Text and Image keep their art, his

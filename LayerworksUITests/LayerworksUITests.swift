@@ -50,8 +50,8 @@ final class LayerworksUITests: XCTestCase {
         // status sits in the toolbar's status spot; nothing under the canvas.
         let level = app.descendants(matching: .any)["Zoom level"].firstMatch
         XCTAssertTrue(level.waitForExistence(timeout: 10), "the toolbar's zoom menu shows the zoom level")
-        let status = app.descendants(matching: .any)["Status"].firstMatch
-        XCTAssertTrue(status.exists, "the toolbar shows the status")
+        let status = statusLine(app)
+        XCTAssertTrue(status.exists, "the window subtitle shows the status")
 
         app.typeKey("0", modifierFlags: .command)
         XCTAssertEqual(level.value as? String, "100%", "⌘0 is Actual Size")
@@ -129,14 +129,14 @@ final class LayerworksUITests: XCTestCase {
         }
         // His lock 13:11: Optimize and Purge are their own buttons and File menu items.
         app.buttons["Optimize History"].firstMatch.click()
-        XCTAssertEqual(app.descendants(matching: .any)["Status"].firstMatch.value as? String,
+        XCTAssertEqual(statusLine(app).value as? String,
                        "History is already as small as it can be")
         app.menuBars.menuBarItems["File"].click()
         XCTAssertTrue(app.menuItems["Optimize History"].exists && app.menuItems["Purge History…"].exists,
                       "File ▸ Optimize History and Purge History…")
         app.typeKey(.escape, modifierFlags: [])
         app.descendants(matching: .any)["History step Original"].firstMatch.click()
-        XCTAssertEqual(app.descendants(matching: .any)["Status"].firstMatch.value as? String, "Looking at “Original”", "clicking a step looks at it; row hittable=\(app.descendants(matching: .any)["History step Original"].firstMatch.isHittable) frame=\(app.descendants(matching: .any)["History step Original"].firstMatch.frame) type=\(app.descendants(matching: .any)["History step Original"].firstMatch.elementType.rawValue) window=\(app.windows.firstMatch.frame)")
+        XCTAssertEqual(statusLine(app).value as? String, "Looking at “Original”", "clicking a step looks at it; row hittable=\(app.descendants(matching: .any)["History step Original"].firstMatch.isHittable) frame=\(app.descendants(matching: .any)["History step Original"].firstMatch.frame) type=\(app.descendants(matching: .any)["History step Original"].firstMatch.elementType.rawValue) window=\(app.windows.firstMatch.frame)")
         app.radioButtons["Layers"].firstMatch.click()
         XCTAssertFalse(app.buttons["Layer 2"].firstMatch.waitForExistence(timeout: 2),
                        "looking at the Original shows its layers")
@@ -156,8 +156,8 @@ final class LayerworksUITests: XCTestCase {
         app.typeKey("n", modifierFlags: .command)
         showInspector(app)
         let any = app.descendants(matching: .any)
-        XCTAssertTrue(app.buttons["Canvas Tool"].firstMatch.waitForExistence(timeout: 10), "the toolbar has Canvas Tool")
-        XCTAssertTrue(app.buttons["Palette"].firstMatch.exists, "the toolbar has Palette")
+        XCTAssertTrue(app.checkBoxes["Canvas Tool"].firstMatch.waitForExistence(timeout: 10), "the toolbar has Canvas Tool")
+        XCTAssertTrue(app.checkBoxes["Palette"].firstMatch.exists, "the toolbar has Palette")
         XCTAssertEqual(text(any["Current tool"].firstMatch), "Canvas", "every picture opens on the Canvas tool")
 
         let height = app.textFields["Height"].firstMatch
@@ -175,7 +175,7 @@ final class LayerworksUITests: XCTestCase {
         app.typeKey("z", modifierFlags: .command)
         XCTAssertEqual(size(), "1,024 by 1,024", "Undo steps the size back through History")
 
-        app.buttons["Palette"].firstMatch.click()
+        app.checkBoxes["Palette"].firstMatch.click()
         XCTAssertEqual(text(any["Current tool"].firstMatch), "Palette")
         XCTAssertTrue(app.buttons["Color 8, #AF52DE"].firstMatch.waitForExistence(timeout: 5), "eight starting colors")
         XCTAssertFalse(app.buttons["Remove"].firstMatch.isEnabled, "the palette never drops below eight")
@@ -195,20 +195,20 @@ final class LayerworksUITests: XCTestCase {
         app.typeKey("n", modifierFlags: .command)
         showInspector(app)
         let any = app.descendants(matching: .any)
-        let status = any["Status"].firstMatch
+        let status = statusLine(app)
         let canvas = any["Canvas picture"].firstMatch
         XCTAssertTrue(canvas.waitForExistence(timeout: 10))
         app.radioButtons["Layers"].firstMatch.click()
 
         // Fill Layer on the Light floor takes the color as its fill (no new layer).
         app.buttons["Light"].firstMatch.click()
-        app.buttons["Paint Bucket"].firstMatch.click()
+        pickTool(app, "Paint Bucket")
         app.buttons["Fill Layer"].firstMatch.click()
         XCTAssertEqual(status.value as? String, "Filled the layer")
 
         // Pen on Layer 1: the stroke lands on Layer 1 itself, no new layer.
         app.buttons["Layer 1"].firstMatch.click()
-        app.buttons["Pen"].firstMatch.click()
+        pickTool(app, "Pen")
         // REM: XCUITest drags do not reach SwiftUI's DragGesture on the Mac (clicks do), so the
         // robot draws with clicks: one click = one square / one eraser dab, same code path.
         canvas.click()
@@ -217,19 +217,19 @@ final class LayerworksUITests: XCTestCase {
         XCTAssertFalse(app.buttons["Show Layer 1"].firstMatch.exists, "the layer stays visible")
 
         // Eraser brush across the squares.
-        app.buttons["Eraser"].firstMatch.click()
+        pickTool(app, "Eraser")
         canvas.click()
         XCTAssertTrue(editMenuShows(app, "Undo Eraser"), "erasing is a History step")
         XCTAssertTrue(editedInPlace(app, "Layer 1"), "erasing changes the layer in place")
 
         // Paint Bucket pour.
-        app.buttons["Paint Bucket"].firstMatch.click()
+        pickTool(app, "Paint Bucket")
         canvas.click()
         XCTAssertTrue(editMenuShows(app, "Undo Paint Bucket"), "the pour is a History step")
         XCTAssertTrue(editedInPlace(app, "Layer 1"), "a pour changes the layer in place")
 
         // Eyedropper picks a color into the palette.
-        app.buttons["Eyedropper"].firstMatch.click()
+        pickTool(app, "Eyedropper")
         canvas.click()
         XCTAssertTrue((status.value as? String ?? "").hasPrefix("Picked #"), "the eyedropper picks a color")
 
@@ -248,11 +248,11 @@ final class LayerworksUITests: XCTestCase {
         #if os(macOS)
         app.typeKey("n", modifierFlags: .command)
         showInspector(app)
-        let status = app.descendants(matching: .any)["Status"].firstMatch
-        XCTAssertTrue(app.buttons["Text"].firstMatch.waitForExistence(timeout: 10))
+        let status = statusLine(app)
+        XCTAssertTrue(app.checkBoxes["Text"].firstMatch.waitForExistence(timeout: 10))
         app.radioButtons["Layers"].firstMatch.click()
 
-        app.buttons["Text"].firstMatch.click()
+        app.checkBoxes["Text"].firstMatch.click()
         let field = app.textFields["Text"].firstMatch
         type("Hello\r", into: field)
         XCTAssertTrue(app.buttons["Hello"].firstMatch.waitForExistence(timeout: 5), "Return makes a text layer named after its words")
@@ -261,7 +261,7 @@ final class LayerworksUITests: XCTestCase {
         bold.click()
         XCTAssertEqual(status.value as? String, "Restyled “Hello”", "style changes apply live to the selected text")
 
-        app.buttons["Symbol"].firstMatch.click()
+        app.checkBoxes["Symbol"].firstMatch.click()
         app.buttons["heart.fill"].firstMatch.click()
         app.buttons["Create New Layer"].firstMatch.click()
         XCTAssertTrue(app.buttons["heart.fill"].firstMatch.waitForExistence(timeout: 5))
@@ -273,7 +273,7 @@ final class LayerworksUITests: XCTestCase {
         app.buttons["Apply to Selected Layer"].firstMatch.click()
         XCTAssertEqual(status.value as? String, "Swapped to star.fill", "Apply swaps the symbol in place")
 
-        app.buttons["Image"].firstMatch.click()
+        app.checkBoxes["Image"].firstMatch.click()
         XCTAssertTrue(app.buttons["Import Image to New Layer…"].firstMatch.waitForExistence(timeout: 5))
         app.menuBars.menuBarItems["File"].click()
         XCTAssertTrue(app.menuItems["New from Import…"].exists, "File ▸ New from Import…")
@@ -290,15 +290,15 @@ final class LayerworksUITests: XCTestCase {
         #if os(macOS)
         app.typeKey("n", modifierFlags: .command)
         showInspector(app)
-        let status = app.descendants(matching: .any)["Status"].firstMatch
-        XCTAssertTrue(app.buttons["Text"].firstMatch.waitForExistence(timeout: 10))
+        let status = statusLine(app)
+        XCTAssertTrue(app.checkBoxes["Text"].firstMatch.waitForExistence(timeout: 10))
         app.radioButtons["Layers"].firstMatch.click()
-        app.buttons["Text"].firstMatch.click()
+        app.checkBoxes["Text"].firstMatch.click()
         let words = app.textFields["Text"].firstMatch
         type("Hi\r", into: words)
         XCTAssertTrue(app.buttons["Hi"].firstMatch.waitForExistence(timeout: 5))
 
-        app.buttons["Move"].firstMatch.click()
+        app.checkBoxes["Move"].firstMatch.click()
         let x = app.textFields["X"].firstMatch
         XCTAssertTrue(x.waitForExistence(timeout: 5), "Move shows the typed position")
         x.click()
@@ -312,10 +312,10 @@ final class LayerworksUITests: XCTestCase {
         XCTAssertTrue(editMenuShows(app, "Redo Move"), "Undo takes the move back")
 
         app.buttons["Nudge Right"].firstMatch.click()
-        app.buttons["Palette"].firstMatch.click()
+        app.checkBoxes["Palette"].firstMatch.click()
         XCTAssertTrue(waitForPrefix(status, "Moved “Hi”"), "leaving the tool keeps the change: \(status.value ?? "")")
 
-        app.buttons["Move"].firstMatch.click()
+        app.checkBoxes["Move"].firstMatch.click()
         app.radioButtons["Crop"].firstMatch.click()
         app.buttons["Apply Crop"].firstMatch.click()
         XCTAssertTrue(editMenuShows(app, "Undo Crop"), "Apply Crop is a History step")
@@ -333,15 +333,15 @@ final class LayerworksUITests: XCTestCase {
         app.typeKey("n", modifierFlags: .command)
         showInspector(app)
         let any = app.descendants(matching: .any)
-        let status = any["Status"].firstMatch
-        XCTAssertTrue(app.buttons["Text"].firstMatch.waitForExistence(timeout: 10))
+        let status = statusLine(app)
+        XCTAssertTrue(app.checkBoxes["Text"].firstMatch.waitForExistence(timeout: 10))
         app.radioButtons["Layers"].firstMatch.click()
-        app.buttons["Text"].firstMatch.click()
+        app.checkBoxes["Text"].firstMatch.click()
         let words = app.textFields["Text"].firstMatch
         type("Hi\r", into: words)
         XCTAssertTrue(app.buttons["Hi"].firstMatch.waitForExistence(timeout: 5))
 
-        app.buttons["Selection"].firstMatch.click()
+        pickTool(app, "Selection")
         app.buttons["Select All"].firstMatch.click()
         app.buttons["Copy"].firstMatch.click()
         XCTAssertTrue((status.value as? String ?? "").hasPrefix("Copied"), "Copy puts the selection on the pasteboard")
@@ -352,7 +352,7 @@ final class LayerworksUITests: XCTestCase {
         XCTAssertTrue(editMenuShows(app, "Undo Clear Selection"), "Clear is a History step")
         XCTAssertTrue(editedInPlace(app, "Hi"), "Clear changes the layer in place")
 
-        app.buttons["Mask"].firstMatch.click()
+        pickTool(app, "Mask")
         app.buttons["Add Mask"].firstMatch.click()
         XCTAssertEqual(status.value as? String, "Mask added")
         app.buttons["Remove Mask"].firstMatch.click()
@@ -360,12 +360,12 @@ final class LayerworksUITests: XCTestCase {
 
         // Magic Lasso on a filled layer: two clears, one layer.
         app.buttons["Layer 1"].firstMatch.click()
-        app.buttons["Paint Bucket"].firstMatch.click()
+        pickTool(app, "Paint Bucket")
         app.buttons["Fill Layer"].firstMatch.click()
         // A red square in the middle of the black layer gives the lasso two separate areas.
-        app.buttons["Palette"].firstMatch.click()
+        pickTool(app, "Palette")
         app.buttons["Color 3, #FF3B30"].firstMatch.click()
-        app.buttons["Pen"].firstMatch.click()
+        pickTool(app, "Pen")
         let canvas = any["Canvas picture"].firstMatch
         canvas.click()
         XCTAssertTrue(editMenuShows(app, "Undo Pen / Pixels"))
@@ -390,15 +390,15 @@ final class LayerworksUITests: XCTestCase {
         #if os(macOS)
         app.typeKey("n", modifierFlags: .command)
         showInspector(app)
-        let status = app.descendants(matching: .any)["Status"].firstMatch
-        XCTAssertTrue(app.buttons["Text"].firstMatch.waitForExistence(timeout: 10))
+        let status = statusLine(app)
+        XCTAssertTrue(app.checkBoxes["Text"].firstMatch.waitForExistence(timeout: 10))
         app.radioButtons["Layers"].firstMatch.click()
-        app.buttons["Text"].firstMatch.click()
+        app.checkBoxes["Text"].firstMatch.click()
         let words = app.textFields["Text"].firstMatch
         type("Hi\r", into: words)
         XCTAssertTrue(app.buttons["Hi"].firstMatch.waitForExistence(timeout: 5))
 
-        app.buttons["Layer"].firstMatch.click()
+        app.checkBoxes["Layer"].firstMatch.click()
         func choose(_ effect: String) {
             app.popUpButtons["Effect"].firstMatch.click()
             app.menuItems[effect].firstMatch.click()
@@ -439,10 +439,10 @@ final class LayerworksUITests: XCTestCase {
         app.typeKey("n", modifierFlags: .command)
         showInspector(app)
         let any = app.descendants(matching: .any)
-        let status = any["Status"].firstMatch
-        XCTAssertTrue(app.buttons["Text"].firstMatch.waitForExistence(timeout: 10))
+        let status = statusLine(app)
+        XCTAssertTrue(app.checkBoxes["Text"].firstMatch.waitForExistence(timeout: 10))
         app.radioButtons["Layers"].firstMatch.click()
-        app.buttons["Text"].firstMatch.click()
+        app.checkBoxes["Text"].firstMatch.click()
         type("Hi\r", into: app.textFields["Text"].firstMatch)
         XCTAssertTrue(app.buttons["Hi"].firstMatch.waitForExistence(timeout: 5))
         any.matching(NSPredicate(format: "label == %@", "3D")).firstMatch.click()
@@ -460,7 +460,13 @@ final class LayerworksUITests: XCTestCase {
         app.menuItems["Adjustments"].click()
         app.menuItems["Levels…"].click()
         app.buttons["Apply"].firstMatch.click()
-        XCTAssertTrue(editMenuShows(app, "Undo Levels", timeout: 10), "Image ▸ Adjustments ▸ Levels…")
+        // REM 2026-12-04: Levels at its starting settings may leave every pixel as it was. Then
+        // there is no History step and the status says so; otherwise it is a History step.
+        if waitFor(status, "Levels made no change") {
+            XCTAssertFalse(any["History step Levels"].firstMatch.exists, "no change, no step")
+        } else {
+            XCTAssertTrue(editMenuShows(app, "Undo Levels", timeout: 10), "Image ▸ Adjustments ▸ Levels…, status: \(status.value ?? "")")
+        }
 
         app.popUpButtons["Adjustment"].firstMatch.click()
         app.menuItems["Flip"].firstMatch.click()
@@ -489,10 +495,10 @@ final class LayerworksUITests: XCTestCase {
         app.typeKey("n", modifierFlags: .command)
         showInspector(app)
         let any = app.descendants(matching: .any)
-        let status = any["Status"].firstMatch
-        XCTAssertTrue(app.buttons["Text"].firstMatch.waitForExistence(timeout: 10))
+        let status = statusLine(app)
+        XCTAssertTrue(app.checkBoxes["Text"].firstMatch.waitForExistence(timeout: 10))
         app.radioButtons["Layers"].firstMatch.click()
-        app.buttons["Text"].firstMatch.click()
+        app.checkBoxes["Text"].firstMatch.click()
         type("Hi\r", into: app.textFields["Text"].firstMatch)
         XCTAssertTrue(app.buttons["Hi"].firstMatch.waitForExistence(timeout: 5))
 
@@ -508,7 +514,7 @@ final class LayerworksUITests: XCTestCase {
         animation.click()
         app.buttons["Capture Frame"].firstMatch.click()
         app.buttons["Hi"].firstMatch.click()
-        app.buttons["Move"].firstMatch.click()
+        app.checkBoxes["Move"].firstMatch.click()
         app.buttons["Nudge Right"].firstMatch.click()
         pickTool(app, "Camera")      // leaving Move keeps the move
         app.buttons["Capture Frame"].firstMatch.click()
@@ -533,9 +539,9 @@ final class LayerworksUITests: XCTestCase {
         #if os(macOS)
         app.typeKey("n", modifierFlags: .command)
         showInspector(app)
-        let status = app.descendants(matching: .any)["Status"].firstMatch
-        XCTAssertTrue(app.buttons["Text"].firstMatch.waitForExistence(timeout: 10))
-        app.buttons["Text"].firstMatch.click()
+        let status = statusLine(app)
+        XCTAssertTrue(app.checkBoxes["Text"].firstMatch.waitForExistence(timeout: 10))
+        app.checkBoxes["Text"].firstMatch.click()
         type("Export me\r", into: app.textFields["Text"].firstMatch)
         XCTAssertTrue(app.toolbars.buttons["Share"].firstMatch.exists || app.buttons["Share"].firstMatch.exists, "Share is on the toolbar")
 
@@ -591,8 +597,8 @@ final class LayerworksUITests: XCTestCase {
         #if os(macOS)
         app.typeKey("n", modifierFlags: .command)
         showInspector(app)
-        let status = app.descendants(matching: .any)["Status"].firstMatch
-        XCTAssertTrue(app.buttons["Canvas Tool"].firstMatch.waitForExistence(timeout: 10), "074: the canvas tool is Canvas Tool")
+        let status = statusLine(app)
+        XCTAssertTrue(app.checkBoxes["Canvas Tool"].firstMatch.waitForExistence(timeout: 10), "074: the canvas tool is Canvas Tool")
         XCTAssertTrue(app.menuBars.menuBarItems["Tools"].exists, "the Tools menu lists every tool")
         app.descendants(matching: .any)["Canvas picture"].firstMatch.click()
         for (key, name) in [("t", "Text"), ("b", "Paint Bucket"), ("w", "Magic Lasso"), ("h", "Camera"), ("c", "Canvas")] {
@@ -655,11 +661,11 @@ final class LayerworksUITests: XCTestCase {
         app.typeKey("n", modifierFlags: .command)
         showInspector(app)
         let any = app.descendants(matching: .any)
-        let status = any["Status"].firstMatch
+        let status = statusLine(app)
         XCTAssertFalse(app.toolbars.buttons["Storyboard"].exists, "067: no Storyboard button on the toolbar")
-        XCTAssertTrue(app.buttons["Text"].firstMatch.waitForExistence(timeout: 10))
+        XCTAssertTrue(app.checkBoxes["Text"].firstMatch.waitForExistence(timeout: 10))
         app.radioButtons["Layers"].firstMatch.click()
-        app.buttons["Text"].firstMatch.click()
+        app.checkBoxes["Text"].firstMatch.click()
         type("Hi\r", into: app.textFields["Text"].firstMatch)
         XCTAssertTrue(app.buttons["Hi"].firstMatch.waitForExistence(timeout: 5))
 
@@ -669,7 +675,7 @@ final class LayerworksUITests: XCTestCase {
         if (animation.value as? Int) != 1 { animation.click() }
         app.buttons["Capture Frame"].firstMatch.click()
         app.buttons["Hi"].firstMatch.click()
-        app.buttons["Move"].firstMatch.click()
+        app.checkBoxes["Move"].firstMatch.click()
         app.buttons["Nudge Right"].firstMatch.click()
         pickTool(app, "Camera")
         app.buttons["Capture Frame"].firstMatch.click()
@@ -718,6 +724,15 @@ final class LayerworksUITests: XCTestCase {
                        .completed, "the video is made and saved, status: \(status.value ?? "")")
         #endif
     }
+}
+
+/// REM 2026-12-04 build 46 (his yes): on the Mac the status is the window's subtitle (Apple's
+/// standard place, HIG Toolbars), so the robot reads the window's second title text — macOS
+/// reports the subtitle there (probe 2026-12-04: title 'Untitled – Zoomed to 100%'). Each tool is
+/// Apple's button-style Toggle, which the robot sees as a CheckBox (value 1 = selected).
+@MainActor
+private func statusLine(_ app: XCUIApplication) -> XCUIElement {
+    app.windows.firstMatch.children(matching: .staticText).element(boundBy: 1)
 }
 
 /// Picks a tool from the Tools menu. Rare tools live in the toolbar's own overflow when the
