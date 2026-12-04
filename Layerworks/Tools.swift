@@ -197,10 +197,33 @@ extension Tool {
         .layer, .move, .selection, .image, .eyedropper, .symbol, .adjust, .camera,
     ]
 
+    /// REM: 2026-12-04 16:0x HIS ORDER, from the toolbar-order sheet he arranged: the Mac's
+    /// first-launch toolbar, left to right, after View (Export, Share, Zoom, Hide Inspector).
+    /// Each inner list is one group he made; a fixed gap between groups makes each its own
+    /// capsule. The group names were Claude's labels on the sheet, not his ("i didnt rename the
+    /// groups") — they are not shown in the app.
+    static let macToolGroups: [[Tool]] = [
+        [.canvas, .layer, .camera, .image, .adjust, .mask],
+        [.playground, .cutout],
+        [.eyedropper, .palette, .bucket, .pen, .eraser],
+        [.text, .symbol],
+        [.move, .selection, .lasso],
+    ]
+
     /// REM: 2026-12-04 HIS WORD: "not all shown tools are useful every day" and "lets also set up
     /// the first time you open layer works ever". These start in Customize Toolbar… instead of on
     /// the bar; every one keeps its Tools-menu entry and its letter key, so nothing is lost.
     var showsByDefault: Bool {
+        #if os(macOS)
+        // REM: 2026-12-04 16:0x HIS ORDER (toolbar-order sheet): on the Mac every tool starts on
+        // the bar — his Hidden list was empty. iPad / Duo keep the list below.
+        return true
+        #else
+        return iosShowsByDefault
+        #endif
+    }
+
+    private var iosShowsByDefault: Bool {
         switch self {
         case .eyedropper, .symbol, .adjust, .camera: false
         default: true

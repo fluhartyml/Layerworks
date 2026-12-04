@@ -182,6 +182,20 @@ struct ContentView: View {
                 // Every tool is its own labeled toolbar item (Text and Image keep their art, his
                 // 16:28 ruling). Frequent tools have high visibility priority, so when space runs
                 // short the system's own overflow holds the rare ones — no custom More menu.
+                #if os(macOS)
+                // REM: 2026-12-04 HIS ORDER (Tool.macToolGroups): a fixed gap opens each group so
+                // the system draws every group as its own capsule. Mac only — iPad / Duo unchanged.
+                ForEach(Tool.macToolGroups.indices, id: \.self) { g in
+                    ToolbarSpacer(.fixed, placement: Self.toolPlacement)
+                    ForEach(Tool.macToolGroups[g]) { tool in
+                        ToolbarItem(id: "tool.\(tool.rawValue)", placement: Self.toolPlacement) {
+                            ToolItemButton(tool: tool, editor: editor)
+                        }
+                        .defaultCustomization(tool.showsByDefault ? .visible : .hidden)
+                        .visibilityPriority(tool.visibilityPriority)
+                    }
+                }
+                #else
                 ForEach(Tool.toolbarOrder) { tool in
                     ToolbarItem(id: "tool.\(tool.rawValue)", placement: Self.toolPlacement) {
                         ToolItemButton(tool: tool, editor: editor)
@@ -189,6 +203,7 @@ struct ContentView: View {
                     .defaultCustomization(tool.showsByDefault ? .visible : .hidden)
                     .visibilityPriority(tool.visibilityPriority)
                 }
+                #endif
             }
         }
         #if os(iOS)
