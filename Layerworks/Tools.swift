@@ -180,10 +180,30 @@ extension Tool {
         // REM: his word 12-02 09:3x: "canvas palette mask and text are more important" — they
         // lead. His 09:4x: "the palette and paintdrop are related so why are they so far apart?" —
         // the Paint Bucket sits beside Palette and stays up front with it. Pen fills the rest.
+        // REM: 2026-12-04 HIS WORD: "the featured tools are behind >>" — Image Playground, Remove
+        // Background and Magic Lasso are the showcase, so they rise to high with his four.
         switch self {
-        case .canvas, .palette, .bucket, .mask, .text, .pen: .high
-        case .playground, .cutout, .camera, .adjust, .lasso: .low
+        case .canvas, .palette, .bucket, .mask, .text, .pen, .playground, .cutout, .lasso: .high
+        case .camera, .adjust, .eyedropper, .symbol: .low
         default: .automatic
+        }
+    }
+
+    /// Toolbar order on first launch, before any customizing: his everyday tools, then the
+    /// showcase, then the rest. Tool.allCases stays the menu and key order.
+    static let toolbarOrder: [Tool] = [
+        .canvas, .palette, .bucket, .pen, .eraser, .mask, .text,
+        .playground, .cutout, .lasso,
+        .layer, .move, .selection, .image, .eyedropper, .symbol, .adjust, .camera,
+    ]
+
+    /// REM: 2026-12-04 HIS WORD: "not all shown tools are useful every day" and "lets also set up
+    /// the first time you open layer works ever". These start in Customize Toolbar… instead of on
+    /// the bar; every one keeps its Tools-menu entry and its letter key, so nothing is lost.
+    var showsByDefault: Bool {
+        switch self {
+        case .eyedropper, .symbol, .adjust, .camera: false
+        default: true
         }
     }
 }

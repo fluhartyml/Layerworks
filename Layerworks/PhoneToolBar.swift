@@ -64,7 +64,9 @@ struct PhoneToolBar: View {
     @ObservedObject var editor: EditorState
 
     private var paletteTools: [Tool] {
-        var tools = Tool.allCases.filter { $0.visibilityPriority == .high }
+        // REM: 2026-12-04 the Mac's toolbar priorities changed (showcase tools went high); the
+        // upright iPhone keeps its six — a change lands only on the device he names (Mac).
+        var tools: [Tool] = [.canvas, .palette, .bucket, .mask, .text, .pen]
         if !tools.contains(editor.tool) { tools.append(editor.tool) }
         return tools
     }

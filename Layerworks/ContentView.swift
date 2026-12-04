@@ -135,13 +135,17 @@ struct ContentView: View {
         // change the answer and flip the layout back and forth.
         .onGeometryChange(for: CGSize.self) { $0.size } action: { editorSize = $0 }
         #endif
-        .toolbar {
+        // REM: 2026-12-04 15:5x HIS WORD: featured tools were hidden behind >> and "not all shown
+        // tools are useful every day" → Apple's customizable toolbar (Customize Toolbar…: right-click
+        // the toolbar or View ▸ Customize Toolbar…), and a first-launch default led by the showcase
+        // tools. Every item has a stable id so the system remembers his arrangement.
+        .toolbar(id: "editor") {
             // 030: on the document bar, Export and Share (About is in the Mac's app menu).
-            ToolbarItem {
+            ToolbarItem(id: "export") {
                 Button { editor.exporting = true } label: { Label("Export", systemImage: "square.and.arrow.up.on.square") }
                     .help("Export… (⌘E)")
             }
-            ToolbarItem {
+            ToolbarItem(id: "share") {
                 ShareLink(item: SharedPicture(manifest: document.manifest, blobs: document.blobs),
                           preview: SharePreview("Layerworks Picture")) {
                     Label("Share", systemImage: "square.and.arrow.up")
@@ -149,9 +153,9 @@ struct ContentView: View {
                 .help("Share a PNG of the picture")
             }
             if !editor.focusMode && !usesPhoneToolBarAnywhere {
-                ToolbarItem { zoomMenu }
+                ToolbarItem(id: "zoom") { zoomMenu }
             }
-            ToolbarItem {
+            ToolbarItem(id: "inspector") {
                 Button {
                     showInspector.toggle()
                 } label: {
@@ -163,12 +167,12 @@ struct ContentView: View {
             }
             #if os(iOS)
             // M5: the build and commit, one tap away (the Mac has Layerworks ▸ About).
-            ToolbarItem {
+            ToolbarItem(id: "about") {
                 Button { showAbout = true } label: { Label("About Layerworks", systemImage: "info.circle") }
             }
             #else
             // Blueprint 029: every action is reported; on the Mac in the toolbar's status spot.
-            ToolbarItem(placement: .status) {
+            ToolbarItem(id: "status", placement: .status) {
                 // REM: 2026-12-02 14:05 HIS WORD (via Grok): "I hate truncated sentences" — the status
                 // wraps; it is never cut off with "…".
                 StatusMessage(editor: editor).fixedSize(horizontal: false, vertical: true).foregroundStyle(.secondary)
@@ -178,10 +182,11 @@ struct ContentView: View {
                 // Every tool is its own labeled toolbar item (Text and Image keep their art, his
                 // 16:28 ruling). Frequent tools have high visibility priority, so when space runs
                 // short the system's own overflow holds the rare ones — no custom More menu.
-                ForEach(Tool.allCases) { tool in
-                    ToolbarItem(placement: Self.toolPlacement) {
+                ForEach(Tool.toolbarOrder) { tool in
+                    ToolbarItem(id: "tool.\(tool.rawValue)", placement: Self.toolPlacement) {
                         ToolItemButton(tool: tool, editor: editor)
                     }
+                    .defaultCustomization(tool.showsByDefault ? .visible : .hidden)
                     .visibilityPriority(tool.visibilityPriority)
                 }
             }
