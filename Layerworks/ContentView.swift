@@ -175,7 +175,10 @@ struct ContentView: View {
             ToolbarItem(id: "status", placement: .status) {
                 // REM: 2026-12-02 14:05 HIS WORD (via Grok): "I hate truncated sentences" — the status
                 // wraps; it is never cut off with "…".
-                StatusMessage(editor: editor).fixedSize(horizontal: false, vertical: true).foregroundStyle(.secondary)
+                // REM: 2026-12-04 16:2x HIS WORD: "that title pill needs to be wider and the text
+                // inside should fit the width so its one line" — the pill sizes to its message, one
+                // line, never wrapped or cut ("Image Playground tool" was wrapping to three lines).
+                StatusMessage(editor: editor).lineLimit(1).fixedSize().foregroundStyle(.secondary)
             }
             #endif
             if !editor.focusMode && !usesPhoneToolBarAnywhere {
