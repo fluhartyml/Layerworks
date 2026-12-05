@@ -38,7 +38,10 @@ struct LayerworksApp: App {
         }
         // REM: a usable first window on the MacBook Air (1440 × 932): room for the canvas and a
         // Layers / History list you can work in. The user can resize; the system remembers it.
-        .defaultSize(width: 1200, height: 780)
+        // REM: 2026-12-04 HIS YES ("code them please") — at 1200 wide with the inspector open, the
+        // Mac UI test found Paint Bucket behind >>. Apple HIG Toolbars: "avoid layouts that cause
+        // toolbar items to overflow by default." 1320 still fits the Air's 1440-point screen.
+        .defaultSize(width: 1320, height: 780)
         .commands {
             #if os(macOS)
             SaveCommands()

@@ -510,7 +510,7 @@ nonisolated enum PackageLayout {
               let data = wrapper.fileWrappers?[manifestName]?.regularFileContents else {
             throw CocoaError(.fileReadCorruptFile)
         }
-        let manifest: ProjectManifest
+        var manifest: ProjectManifest
         var blobs: [String: Data] = [:]
         var skipped = 0
         if let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
@@ -521,6 +521,17 @@ nonisolated enum PackageLayout {
         } else {
             // An Image Producer file carries its pictures inside the manifest.
             (manifest, blobs, skipped) = try ImageProducerImport.manifest(from: data)
+        }
+        // REM: HIS YES 2026-12-04 19:3x ("code them please") to: "when a file opens, a Light layer
+        // or Dark layer that has nothing on it gets white or black, and it keeps its eye setting."
+        // Files made before the 2026-11-30 fills (his Archive Keeper picture, made 11-26) opened
+        // with clear Light / Dark layers, so the checkerboard showed through. Only a layer with no
+        // fill, picture, text or symbol is touched; its eye and everything else stay as saved.
+        for i in manifest.layers.indices {
+            let layer = manifest.layers[i]
+            guard layer.role.isBackground, layer.fillHex == nil, layer.image == nil,
+                  layer.text == nil, layer.symbol == nil else { continue }
+            manifest.layers[i].fillHex = layer.role == .light ? "#FFFFFF" : "#000000"
         }
         for (name, file) in wrapper.fileWrappers?[imagesFolder]?.fileWrappers ?? [:] {
             if let bytes = file.regularFileContents {
