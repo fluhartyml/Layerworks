@@ -18,6 +18,15 @@ import AppKit
 struct LayerworksApp: App {
     init() {
         #if os(macOS)
+        // REM: his word 2026-12-04 18:1x / yes 19:2x — "if you dont rename untitled … do not
+        // automatically save a file named untitled and … dont let the user quit unless they have
+        // saved as or delete the draft". Apple's own switch for this is System Settings ▸ Desktop
+        // & Dock ▸ "Ask to keep changes when closing documents" (NSCloseAlwaysConfirmsChanges).
+        // Set here in Layerworks' own defaults only, so it never changes his other apps. With it
+        // on, an Untitled drawing lives in the system's hidden autosave folder (never his folders)
+        // and closing or quitting shows Apple's Save / Delete / Cancel alert. Mac only: iPhone and
+        // iPad always save new documents themselves.
+        UserDefaults.standard.set(true, forKey: "NSCloseAlwaysConfirmsChanges")
         // 075: `Layerworks --command job.json` runs a job with no window, then exits.
         CommandMode.runIfRequested()
         #endif
