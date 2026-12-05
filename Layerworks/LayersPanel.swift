@@ -10,6 +10,7 @@ import SwiftUI
 // REM: Blueprint 029 / 036 / 037 — the right column switches Layers / History.
 // Layers: the top of the list is the top of the stack. The checkbox is for Merge and Link,
 // NOT for selection; click or tap the name to select. Eye: green shows, red crossed-out hides.
+// Mac: click the selected layer's name again (not a double-click) to rename it in place.
 // Drag to reorder (iPad: the handle on the right). Right-click / long-press: Rename, Duplicate,
 // Delete. No "…" menus anywhere (his rule): every action is its own button.
 
@@ -123,8 +124,41 @@ struct LayerRow: View {
     var rename: () -> Void
     @Environment(\.undoManager) private var undoManager
 
+    // REM: 2026-12-04 build 48, his word: "i was supposed to be able to tap once to select the layer
+    // and then firmly press again to rename a layer" — "firmly" was figurative: a slower second
+    // click, Finder's way, NOT a double-click and NOT Force Touch (custom code, he said don't).
+    // Mac only. A second click inside the double-click interval is ignored, as in Finder.
+    // Return or clicking away saves; Escape cancels. Right-click Rename… stays.
+    @State private var editingName = false
+    @State private var draftName = ""
+    @State private var selectedAt = Date.distantPast
+    @FocusState private var nameFocused: Bool
+
     private var isSelected: Bool { editor.selectedLayer == layer.id }
     private var isChecked: Bool { editor.checked.contains(layer.id) }
+
+    private func nameClicked() {
+        #if os(macOS)
+        if isSelected, Date().timeIntervalSince(selectedAt) > NSEvent.doubleClickInterval {
+            draftName = layer.name
+            editingName = true
+            nameFocused = true
+            return
+        }
+        #endif
+        if !isSelected { selectedAt = Date() }
+        editor.selectedLayer = layer.id
+        editor.status = "Selected “\(layer.name)”"
+    }
+
+    private func finishRename(save: Bool) {
+        guard editingName else { return }
+        editingName = false
+        let name = draftName.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard save, !name.isEmpty, name != layer.name else { return }
+        document.rename(layer.id, to: name, undoManager: undoManager)
+        editor.status = "Renamed a layer to “\(name)”"
+    }
 
     var body: some View {
         HStack(spacing: 6) {
@@ -137,10 +171,19 @@ struct LayerRow: View {
             .accessibilityLabel("Check \(layer.name) for Merge or Link")
             .accessibilityValue(isChecked ? "checked" : "not checked")
 
-            Button {
-                editor.selectedLayer = layer.id
-                editor.status = "Selected “\(layer.name)”"
-            } label: {
+            if editingName {
+                TextField("Layer name", text: $draftName)
+                    .textFieldStyle(.roundedBorder)
+                    .focused($nameFocused)
+                    .onSubmit { finishRename(save: true) }
+                    .onChange(of: nameFocused) { _, focused in if !focused { finishRename(save: true) } }
+                    #if os(macOS)
+                    .onExitCommand { finishRename(save: false) }
+                    #endif
+                    .frame(maxWidth: .infinity, minHeight: 44)
+                    .accessibilityLabel("Layer name")
+            } else {
+            Button(action: nameClicked) {
                 HStack(spacing: 4) {
                     Text(layer.name).lineLimit(1)
                     if layer.linkGroup != nil {
@@ -156,6 +199,7 @@ struct LayerRow: View {
             .accessibilityLabel(layer.name)
             .accessibilityValue(isSelected ? "selected" : "")
             .accessibilityAddTraits(isSelected ? .isSelected : [])
+            }
 
             Button {
                 document.setVisible(layer.id, !layer.isVisible, undoManager: undoManager)
