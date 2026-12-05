@@ -238,6 +238,12 @@ struct AdjustCommands: Commands {
 }
 
 // MARK: - Image Playground (038)
+// REM: 2026-12-04 build 47, his word: "we used to type here and then image producer (at the time)
+// would pass the typed text to image playground" and "it says playground it was supposed to be
+// the description typed in image playground". 038's "never in a box of ours" is replaced: an Apple
+// TextField here hands his words to Apple's sheet as a .text concept, and the new layer is named
+// after them. Apple's sheet returns only the picture URL (SDK checked 12-04), so words changed
+// inside Apple's window cannot reach the layer name — the box's words are what names it.
 
 struct PlaygroundToolView: View {
     @ObservedObject var document: LayerworksDocument
@@ -248,16 +254,22 @@ struct PlaygroundToolView: View {
     #endif
     @State private var showing = false
     @State private var filtering = false
+    @State private var words = ""
+
+    private var trimmedWords: String { words.trimmingCharacters(in: .whitespacesAndNewlines) }
 
     var body: some View {
         Section {
             #if canImport(ImagePlayground)
             if supported {
+                TextField("Description", text: $words, prompt: Text("What to make"), axis: .vertical)
+                    .lineLimit(1...4)
+                    .accessibilityLabel("Description")
                 // 074: bots and Voice Control use these exact names — never rename them silently.
                 Button("New Layer…") { filtering = false; showing = true }.accessibilityLabel("New Layer")
                 Button("Filter Current Layer…") { filtering = true; showing = true }.accessibilityLabel("Filter Current Layer")
                     .disabled(document.layer(editor.selectedLayer)?.image == nil)
-                Text("You type the words in Apple's Image Playground window. Done adds the picture as a new layer.")
+                Text("You type the words here or in Apple's Image Playground window. Done adds the picture as a new layer named for the words typed here.")
                     .font(.callout).foregroundStyle(.secondary)
             } else {
                 Text("Image Playground needs Apple Intelligence turned on in System Settings.")
@@ -268,9 +280,12 @@ struct PlaygroundToolView: View {
             #endif
         } header: { Text("Image Playground") }
         #if canImport(ImagePlayground)
-        .imagePlaygroundSheet(isPresented: $showing, concepts: [], sourceImage: filtering ? source : nil) { url in
+        .imagePlaygroundSheet(isPresented: $showing,
+                              concepts: trimmedWords.isEmpty ? [] : [.text(trimmedWords)],
+                              sourceImage: filtering ? source : nil) { url in
             guard let image = ContentRender.picture(at: url) else { editor.status = "That picture couldn't be read"; return }
-            if let id = document.addPicture(image, name: filtering ? "Playground Filter" : "Playground",
+            let name = trimmedWords.isEmpty ? (filtering ? "Playground Filter" : "Playground") : trimmedWords
+            if let id = document.addPicture(image, name: name,
                                             above: editor.selectedLayer, replacing: filtering, undoManager: undoManager) {
                 editor.selectedLayer = id
                 editor.status = filtering ? "Restyled on a new layer" : "Added an Image Playground picture"
