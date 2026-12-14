@@ -292,10 +292,44 @@ struct ToolInspector: View {
             }
         }
         .formStyle(.grouped)
+        // REM: Amber 04.005 (LOCKED), Michael Dec 13: "Now im stuck in that 300 HIG is not being complied with" and "i had to swip up and force
+        // REM: closed and reopened". A number field gets the number pad with a Done button above the keyboard, and dragging the list down
+        // REM: closes it, so no screen traps you.
+        .numberFieldEscapes()
         // 045: leaving the Move tool keeps the change.
         .onChange(of: editor.tool) { old, _ in
             if old == .move { editor.commitMove(document, undoManager: undoManager) }
         }
+    }
+}
+
+extension View {
+    /// The number pad on iPhone and iPad (letters are never offered for a number). The Mac has no on-screen keyboard.
+    @ViewBuilder func numberKeyboard() -> some View {
+        #if os(iOS)
+        self.keyboardType(.numberPad)
+        #else
+        self
+        #endif
+    }
+
+    /// A Done button above the keyboard, and a drag on the list closes the keyboard (Apple's pattern).
+    @ViewBuilder func numberFieldEscapes() -> some View {
+        #if os(iOS)
+        self
+            .scrollDismissesKeyboard(.interactively)
+            .toolbar {
+                ToolbarItemGroup(placement: .keyboard) {
+                    Spacer()
+                    Button("Done") {
+                        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+                    }
+                    .accessibilityIdentifier("Done typing")
+                }
+            }
+        #else
+        self
+        #endif
     }
 }
 
@@ -397,6 +431,8 @@ struct CanvasToolView: View {
                                                               editor.status = "Resolution \(document.manifest.ppi) ppi" }),
                           format: .number)
                     .accessibilityLabel("Resolution")
+                    .focused($typing)
+                    .numberKeyboard()
                 Text("ppi").foregroundStyle(.secondary)
                 InfoTip(text: "Pixels per inch when the picture is printed. 300 is standard for print — set it first, because print sizes are worked out from it.")
             }
@@ -404,9 +440,9 @@ struct CanvasToolView: View {
 
         Section {
             HStack {
-                TextField("Width", value: $width, format: .number).accessibilityLabel("Width").focused($typing)
+                TextField("Width", value: $width, format: .number).accessibilityLabel("Width").focused($typing).numberKeyboard()
                 Text("×")
-                TextField("Height", value: $height, format: .number).accessibilityLabel("Height").focused($typing)
+                TextField("Height", value: $height, format: .number).accessibilityLabel("Height").focused($typing).numberKeyboard()
                 Text("px").foregroundStyle(.secondary)
             }
             .onChange(of: width) { old, new in
