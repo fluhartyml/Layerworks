@@ -10,13 +10,13 @@ import Foundation
 
 enum BuildStamp {
     /// Short SHA of HEAD when this build was stamped. "+" suffix = uncommitted changes.
-    static let commit = "c4dc857+"
+    static let commit = "db2e544+"
 
     /// Branch HEAD was on when this build was stamped.
     static let branch = "main"
 
     /// Local time the stamp was generated — effectively the build time.
-    static let built = "2026-12-04 19:28"
+    static let built = "2026-12-14 02:09"
 
     /// CFBundleVersion — set from the commit count by the post-commit hook.
     static var buildNumber: String {

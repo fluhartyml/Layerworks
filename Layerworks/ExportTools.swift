@@ -47,6 +47,17 @@ nonisolated enum ExportFormat: String, CaseIterable, Identifiable, Sendable {
         }
     }
 
+    /// REM: Amber 04.004 (LOCKED), Michael Dec 13: "These are the export formats" — 13 in one long flat list. "keep all 13, but HIG says to
+    /// REM: group a long menu with dividers: Images, Documents, Motion, Sets"; "lock it your way".
+    static var groups: [(title: String, formats: [ExportFormat])] {
+        [("Images", [.png, .jpeg, .tiff, .heic, .gif, .bmp]),
+         ("Documents", [.pdf, .layersPDF, .printPDF]),
+         ("Motion", [.animatedGIF, .video]),
+         ("Sets", [.web, .appIcons, .iconSet])]
+            .map { ($0.0, $0.1.filter(available.contains)) }
+            .filter { !$0.1.isEmpty }
+    }
+
     static var available: [ExportFormat] {
         #if os(macOS)
         allCases
@@ -275,7 +286,11 @@ struct ExportSheet: View {
         NavigationStack {
             Form {
                 Picker("Format", selection: $format) {
-                    ForEach(ExportFormat.available) { Text($0.rawValue).tag($0) }
+                    ForEach(ExportFormat.groups, id: \.title) { group in
+                        Section(group.title) {
+                            ForEach(group.formats) { Text($0.rawValue).tag($0) }
+                        }
+                    }
                 }
                 .accessibilityLabel("Format")
                 LabeledContent("Size", value: "\(document.manifest.canvasWidth) × \(document.manifest.canvasHeight) pixels")
