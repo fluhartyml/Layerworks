@@ -6,6 +6,10 @@
 //  simulators" 19:5x). Apple's .bottomBar never appears inside DocumentGroup's document view
 //  (a known SwiftUI bug, no Apple fix published), so on the iPhone 16e held upright the
 //  .automatic toolbar showed only Move and Selection, with 16 tools in "…".
+//  REM: Amber 04.003 / 04.004 (LOCKED, Michael Dec 13): "The main page does not comply with HIG because the layers and whats in
+//  that last section is so cramped"; "I discouage a dot dot dot menu when ever it is allowed by HIG". 2026-12-14: the zoom row and the
+//  "More Tools" ellipsis menu are gone; the bar is the palette plus a plainly named Tools button, over plainly named Layers, History,
+//  Size and Export buttons. Layers, History, Size and Tools each open Apple's standard sheet (pull to half or full height).
 //  Grok's step 3: on a compact-width, regular-height iPhone WITHOUT a hinge, the tools go in a
 //  bottom .safeAreaBar as Apple's palette Picker plus a system Menu for the rest. It never shows
 //  on the Duo (his 16:39 ruling: tools on the SIDE of the canvas there, never under it).
@@ -58,10 +62,25 @@ final class HingeProbeView: UIView {
     }
 }
 
-/// The tool bar under the canvas on an upright iPhone without a hinge: the frequent tools as
-/// Apple's palette Picker, the rest in a system Menu. The chosen tool is always in the palette.
+/// The sheets the bottom bar opens on an upright iPhone.
+enum PhoneSheet: String, Identifiable {
+    case layers, history, size, tools
+    var id: String { rawValue }
+    var title: String {
+        switch self {
+        case .layers: "Layers"
+        case .history: "History"
+        case .size: "Size"
+        case .tools: "Tools"
+        }
+    }
+}
+
+/// The bottom of an upright iPhone without a hinge: the frequent tools as Apple's palette Picker
+/// and a plainly named Tools button, over Layers, History, Size and Export. No "…" menu.
 struct PhoneToolBar: View {
     @ObservedObject var editor: EditorState
+    @Binding var sheet: PhoneSheet?
 
     private var paletteTools: [Tool] {
         // REM: 2026-12-04 the Mac's toolbar priorities changed (showcase tools went high); the
@@ -78,47 +97,13 @@ struct PhoneToolBar: View {
         })
     }
 
-    @PreviewVisibility private var previewVisible
-
     var body: some View {
         VStack(spacing: 0) {
-            zoomRow
             Divider()
             toolRow
+            Divider()
+            actionRow
         }
-    }
-
-    // REM: 2026-12-02 14:06 HIS RULING (via Grok): "the zoom blue text should be above the tool
-    // box touching the canvas". Apple's standard buttons, 44 pt targets, in the same bar as the
-    // tools, first so the row sits against the canvas's bottom edge. Not a new bar.
-    private var zoomRow: some View {
-        HStack(spacing: 0) {
-            zoomButton("Zoom Out", "minus.magnifyingglass") { editor.zoomOut() }
-            Button { editor.fit() } label: {
-                Text(editor.zoomText).monospacedDigit().frame(minWidth: 56, minHeight: 44)
-            }
-            .accessibilityLabel("Fit to Window")
-            .accessibilityValue(editor.zoomText)
-            .accessibilityIdentifier("Zoom level")
-            zoomButton("Zoom In", "plus.magnifyingglass") { editor.zoomIn() }
-            zoomButton("Fit Width", "arrow.left.and.right") { editor.fitWidth() }
-            Toggle(isOn: $previewVisible) {
-                Label("Floating Preview", systemImage: "photo.on.rectangle").labelStyle(.iconOnly)
-                    .frame(minWidth: 44, minHeight: 44)
-            }
-            .toggleStyle(.button)
-            .frame(maxWidth: .infinity)
-            zoomButton("Canvas Focus", "arrow.up.left.and.arrow.down.right") { editor.toggleFocusMode() }
-        }
-        .buttonStyle(.borderless)
-        .padding(.horizontal)
-    }
-
-    private func zoomButton(_ title: String, _ symbol: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Label(title, systemImage: symbol).labelStyle(.iconOnly).frame(minWidth: 44, minHeight: 44)
-        }
-        .frame(maxWidth: .infinity)
     }
 
     private var toolRow: some View {
@@ -135,23 +120,90 @@ struct PhoneToolBar: View {
             .pickerStyle(.palette)
             .labelsHidden()
 
-            Menu {
-                Picker("More Tools", selection: selection) {
-                    ForEach(Tool.allCases.filter { !paletteTools.contains($0) }) { tool in
-                        Label { Text(tool.title) } icon: { ToolIcon(tool: tool) }
-                            .tag(tool)
-                    }
-                }
-                .pickerStyle(.inline)
-            } label: {
-                Label("More Tools", systemImage: "ellipsis")
-                    .labelStyle(.iconOnly)
-                    .frame(minWidth: 44, minHeight: 44)
+            Button { sheet = .tools } label: {
+                Text("Tools").frame(minHeight: 44)
             }
-            .accessibilityLabel("More Tools")
+            .buttonStyle(.borderless)
+            .accessibilityIdentifier("All Tools")
         }
         .padding(.horizontal)
         .padding(.vertical, 4)
+    }
+
+    private var actionRow: some View {
+        HStack(spacing: 0) {
+            actionButton("Layers", "square.3.layers.3d") { sheet = .layers }
+            actionButton("History", "clock.arrow.circlepath") { sheet = .history }
+            actionButton("Size", "aspectratio") { sheet = .size }
+            actionButton("Export", "square.and.arrow.up.on.square") { editor.exporting = true }
+        }
+        .padding(.horizontal, 8)
+    }
+
+    private func actionButton(_ title: String, _ symbol: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            VStack(spacing: 2) {
+                Image(systemName: symbol).imageScale(.large)
+                Text(title).font(.caption2)
+            }
+            .frame(maxWidth: .infinity, minHeight: 48)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.borderless)
+        .accessibilityLabel(title)
+    }
+}
+
+/// What a bottom-bar button opens: Apple's standard sheet, pulled to half or full height, with the
+/// canvas above it still usable at half height.
+struct PhoneSheetView: View {
+    let kind: PhoneSheet
+    @ObservedObject var document: LayerworksDocument
+    @ObservedObject var editor: EditorState
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            content
+                .noSheetBackArrow()
+.navigationTitle(kind.title)
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
+                }
+        }
+        .presentationDetents([.medium, .large])
+        .presentationBackgroundInteraction(.enabled(upThrough: .medium))
+        // Purge History asks from the editor window; the sheet steps aside first.
+        .onChange(of: editor.askPurge) { _, now in if now { dismiss() } }
+    }
+
+    @ViewBuilder private var content: some View {
+        switch kind {
+        case .layers: LayersPanel(document: document, editor: editor)
+        case .history: HistoryPanel(document: document, editor: editor)
+        case .size:
+            Form { CanvasToolView(document: document, editor: editor) }
+                .formStyle(.grouped)
+                .numberFieldEscapes()
+        case .tools:
+            List(Tool.allCases) { tool in
+                Button {
+                    editor.tool = tool
+                    editor.status = "\(tool.title) tool"
+                    dismiss()
+                } label: {
+                    HStack {
+                        Label { Text(tool.title) } icon: { ToolIcon(tool: tool) }
+                        Spacer()
+                        if editor.tool == tool { Image(systemName: "checkmark").foregroundStyle(.tint) }
+                    }
+                    .contentShape(Rectangle())
+                }
+                .foregroundStyle(.primary)
+                .accessibilityLabel(tool.accessibilityName)
+            }
+        }
     }
 }
 #endif

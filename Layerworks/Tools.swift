@@ -304,6 +304,15 @@ struct ToolInspector: View {
 }
 
 extension View {
+    /// REM: Amber 04.001 / 04.003 (Michael Dec 13): the Export sheet had "both a back arrow and Cancel". A document's back arrow leaks into
+    /// sheets presented from it; a standard sheet has only its own buttons (HIG, Sheets).
+    @ViewBuilder func noSheetBackArrow() -> some View {
+        #if os(iOS)
+        self.navigationBarBackButtonHidden(true)
+        #else
+        self
+        #endif
+    }
     /// The number pad on iPhone and iPad (letters are never offered for a number). The Mac has no on-screen keyboard.
     @ViewBuilder func numberKeyboard() -> some View {
         #if os(iOS)

@@ -152,7 +152,8 @@ struct ImportVideoSheet: View {
                 }
             }
             .formStyle(.grouped)
-            .navigationTitle("Import Video as Frames")
+            .noSheetBackArrow()
+.navigationTitle("Import Video as Frames")
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel") { work?.cancel(); finish() }

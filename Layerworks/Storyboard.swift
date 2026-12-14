@@ -423,7 +423,8 @@ struct StoryboardSheet: View {
                 }
             }
             .formStyle(.grouped)
-            .navigationTitle("Storyboard")
+            .noSheetBackArrow()
+.navigationTitle("Storyboard")
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Done") { job?.cancel(); dismiss() }.keyboardShortcut(.defaultAction)

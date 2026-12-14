@@ -35,6 +35,7 @@ struct ContentView: View {
     @PreviewVisibility private var previewVisible
     #if os(iOS)
     @State private var showAbout = false
+    @State private var phoneSheet: PhoneSheet?
     @Environment(\.horizontalSizeClass) private var horizontalSize
     @Environment(\.verticalSizeClass) private var verticalSize
     private var isCompactWidth: Bool { horizontalSize == .compact || verticalSize == .compact }
@@ -111,15 +112,22 @@ struct ContentView: View {
                         .padding(12)
                     }
                 }
-            if inspectorInWindow && showInspector && !editor.focusMode {
+            if inspectorInWindow && (showInspector || usesPhoneToolBarAnywhere) && !editor.focusMode {
                 Divider()
-                InspectorColumn(document: document, editor: editor, showsNames: !namesInSubtitle)
-                    .frame(maxWidth: isCompactHeight ? 320 : .infinity, maxHeight: .infinity)
+                if usesPhoneToolBarAnywhere {
+                    // REM: Amber 04.003: Layers and History moved to the bottom bar's sheets; the tool's settings stay
+                    // under the canvas, uncramped.
+                    ToolInspector(document: document, editor: editor, showsNames: false)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else {
+                    InspectorColumn(document: document, editor: editor, showsNames: !namesInSubtitle)
+                        .frame(maxWidth: isCompactHeight ? 320 : .infinity, maxHeight: .infinity)
+                }
             }
         }
         #if os(iOS)
         .safeAreaBar(edge: .bottom) {
-            if usesPhoneToolBar { PhoneToolBar(editor: editor) }
+            if usesPhoneToolBar { PhoneToolBar(editor: editor, sheet: $phoneSheet) }
         }
         .background { HingeReader(hasHinge: $hasHinge) }
         // REM: his 12-02 13:58 "two book spines": on the upright iPhone the tool and layer names sit
@@ -143,34 +151,44 @@ struct ContentView: View {
         // tools. Every item has a stable id so the system remembers his arrangement.
         .toolbar(id: "editor") {
             // 030: on the document bar, Export and Share (About is in the Mac's app menu).
-            ToolbarItem(id: "export") {
-                Button { editor.exporting = true } label: { Label("Export", systemImage: "square.and.arrow.up.on.square") }
-                    .help("Export… (⌘E)")
+            // REM: Amber 04.004: on the upright iPhone, Export lives in the bottom bar; the top keeps the one Share button.
+            if !usesPhoneToolBarAnywhere {
+                ToolbarItem(id: "export") {
+                    Button { editor.exporting = true } label: { Label("Export", systemImage: "square.and.arrow.up.on.square") }
+                        .help("Export… (⌘E)")
+                }
             }
-            ToolbarItem(id: "share") {
+            ToolbarItem(id: "share", placement: topItemPlacement) {
                 ShareLink(item: SharedPicture(manifest: document.manifest, blobs: document.blobs),
                           preview: SharePreview("Layerworks Picture")) {
                     Label("Share", systemImage: "square.and.arrow.up")
                 }
                 .help("Share a PNG of the picture")
             }
-            if !editor.focusMode && !usesPhoneToolBarAnywhere {
-                ToolbarItem(id: "zoom") { zoomMenu }
+            // REM: Amber 04.004: the zoom row left the phone bar (pinch and double-tap now); this menu stays for Floating Preview and
+            // Canvas Focus, which have no other home.
+            if !editor.focusMode {
+                ToolbarItem(id: "zoom", placement: topItemPlacement) { zoomMenu }
             }
-            ToolbarItem(id: "inspector") {
-                Button {
-                    showInspector.toggle()
-                } label: {
-                    Label(showInspector ? "Hide Inspector" : "Show Inspector",
-                          systemImage: "sidebar.trailing")
+            if !usesPhoneToolBarAnywhere {
+                ToolbarItem(id: "inspector") {
+                    Button {
+                        showInspector.toggle()
+                    } label: {
+                        Label(showInspector ? "Hide Inspector" : "Show Inspector",
+                              systemImage: "sidebar.trailing")
+                    }
+                    .help(showInspector ? "Hide Inspector" : "Show Inspector")
+                    .disabled(editor.focusMode)
                 }
-                .help(showInspector ? "Hide Inspector" : "Show Inspector")
-                .disabled(editor.focusMode)
             }
             #if os(iOS)
-            // M5: the build and commit, one tap away (the Mac has Layerworks ▸ About).
-            ToolbarItem(id: "about") {
-                Button { showAbout = true } label: { Label("About Layerworks", systemImage: "info.circle") }
+            // M5: the build and commit, one tap away (the Mac has Layerworks ▸ About). On the upright iPhone it sits in the zoom menu, so
+            // the top bar is only Share and Zoom and iOS adds no "…" overflow button (Amber 04.004).
+            if !usesPhoneToolBarAnywhere {
+                ToolbarItem(id: "about") {
+                    Button { showAbout = true } label: { Label("About Layerworks", systemImage: "info.circle") }
+                }
             }
             #else
             // Blueprint 029: every action is reported. REM: 2026-12-04 HIS YES to build 46 — on the
@@ -210,6 +228,7 @@ struct ContentView: View {
         }
         #if os(iOS)
         .sheet(isPresented: $showAbout) { AboutSheet() }
+        .sheet(item: $phoneSheet) { PhoneSheetView(kind: $0, document: document, editor: editor) }
         #endif
         .focusedSceneObject(editor)
         .focusedSceneObject(document)
@@ -280,6 +299,16 @@ struct ContentView: View {
     // 2026-12-01 17:49), so the tools share the main toolbar, which the Duo places on the side.
     static let toolPlacement: ToolbarItemPlacement = .automatic
 
+    /// REM: Amber 04.004: on the upright iPhone the two top items (Share, Zoom) sit in the bar itself; left to .automatic, iOS gathered
+    /// them behind a "…" button, which Michael discourages wherever the HIG allows.
+    private var topItemPlacement: ToolbarItemPlacement {
+        #if os(iOS)
+        usesPhoneToolBarAnywhere ? .topBarTrailing : .automatic
+        #else
+        .automatic
+        #endif
+    }
+
     /// The upright 16e carries its tools in PhoneToolBar instead (PhoneToolBar.swift).
     private var usesPhoneToolBarAnywhere: Bool {
         #if os(iOS)
@@ -301,6 +330,12 @@ struct ContentView: View {
             Divider()
             Toggle(isOn: $previewVisible) { Label("Floating Preview", systemImage: "photo.on.rectangle") }
             Button("Canvas Focus", systemImage: "arrow.up.left.and.arrow.down.right") { editor.toggleFocusMode() }
+            #if os(iOS)
+            if usesPhoneToolBarAnywhere {
+                Divider()
+                Button("About Layerworks", systemImage: "info.circle") { showAbout = true }
+            }
+            #endif
         } label: {
             Label("Zoom \(editor.zoomText)", systemImage: "magnifyingglass")
         }
@@ -342,7 +377,8 @@ struct AboutSheet: View {
                 } header: { Text("Layerworks") }
             }
             .formStyle(.grouped)
-            .navigationTitle("About Layerworks")
+            .noSheetBackArrow()
+.navigationTitle("About Layerworks")
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
             }

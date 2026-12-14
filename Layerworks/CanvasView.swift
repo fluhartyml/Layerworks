@@ -18,6 +18,10 @@ struct CanvasView: View {
     @ObservedObject var editor: EditorState
     @Environment(\.undoManager) private var undoManager
     @State private var pinchBase: CGFloat?
+    #if os(iOS)
+    /// REM: Amber 04.004: zoom is the standard pinch; the percentage shows briefly on the canvas, and a double tap fits.
+    @State private var showZoomBadge = false
+    #endif
     @PreviewVisibility private var previewVisible
     #if os(macOS)
     @FocusState private var canvasFocused: Bool
@@ -46,6 +50,28 @@ struct CanvasView: View {
             }
             .scrollIndicators(.automatic)
             .simultaneousGesture(pinch)
+            #if os(iOS)
+            // Double tap fits the picture; with a drawing tool a double tap is drawing, so only the Canvas tool takes it.
+            .simultaneousGesture(TapGesture(count: 2).onEnded { if editor.tool == .canvas { editor.fit() } })
+            .overlay(alignment: .top) {
+                if showZoomBadge {
+                    Text(editor.zoomText)
+                        .font(.headline).monospacedDigit()
+                        .padding(.horizontal, 14).padding(.vertical, 6)
+                        .background(.regularMaterial, in: Capsule())
+                        .padding(.top, 12)
+                        .accessibilityHidden(true)
+                        .transition(.opacity)
+                        .allowsHitTesting(false)
+                }
+            }
+            .animation(.easeInOut(duration: 0.2), value: showZoomBadge)
+            .onChange(of: editor.zoom) { _, _ in showZoomBadge = true }
+            .task(id: editor.zoom) {
+                try? await Task.sleep(for: .seconds(1.2))
+                showZoomBadge = false
+            }
+            #endif
             #if os(macOS)
             // 047: with the Selection tool and the canvas focused, Edit ▸ Copy / Paste / Delete act
             // on the picture; text fields keep their own Copy and Paste.

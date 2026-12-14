@@ -321,7 +321,8 @@ struct ExportSheet: View {
                 }
             }
             .formStyle(.grouped)
-            .navigationTitle("Export")
+            .noSheetBackArrow()
+.navigationTitle("Export")
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { job?.cancel(); dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {

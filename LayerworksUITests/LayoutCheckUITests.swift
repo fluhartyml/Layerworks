@@ -140,14 +140,18 @@ final class LayoutCheckUITests: XCTestCase {
         XCTAssertTrue(subtitle.exists, "16e upright: tool and layer names show in the subtitle")
         let status = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Opened a'")).firstMatch
         XCTAssertFalse(status.exists && status.isHittable, "16e upright: no status line under the canvas")
-        // 14:06 HIS RULING: the zoom row sits ABOVE the tools, touching the canvas.
-        let zoomIn = app.buttons["Zoom In"].firstMatch
+        // REM: Amber 04.003 / 04.004 (Michael Dec 13, locked): the zoom row and the "More Tools" ellipsis menu are gone (pinch and
+        // double tap zoom). The bottom bar is plainly named Layers, History, Size and Export, under the tools.
         let pen = app.buttons["Pen"].firstMatch
-        XCTAssertTrue(zoomIn.exists && zoomIn.isHittable, "16e upright: the zoom row is on screen")
-        if zoomIn.exists && pen.exists {
-            XCTAssertLessThanOrEqual(zoomIn.frame.maxY, pen.frame.minY + 1,
-                                     "16e upright: zoom \(zoomIn.frame) sits above the tools \(pen.frame)")
-            XCTAssertGreaterThanOrEqual(zoomIn.frame.height, 43, "16e upright: zoom buttons are 44 pt")
+        XCTAssertFalse(app.buttons["More Tools"].firstMatch.exists, "16e upright: no \u{201C}\u{2026}\u{201D} More Tools menu")
+        XCTAssertFalse(app.buttons["Zoom Out"].firstMatch.exists, "16e upright: no zoom row under the canvas")
+        for name in ["Layers", "History", "Size", "Export"] {
+            let button = app.buttons[name].firstMatch
+            XCTAssertTrue(button.exists && button.isHittable, "16e upright: the \(name) button is on the bottom bar")
+            if button.exists && pen.exists {
+                XCTAssertGreaterThanOrEqual(button.frame.minY, pen.frame.maxY - 1, "16e upright: \(name) \(button.frame) sits under the tools \(pen.frame)")
+                XCTAssertGreaterThanOrEqual(button.frame.height, 43, "16e upright: \(name) is a 44 pt target")
+            }
         }
         // 14:24 / 14:26 HIS RULINGS: no wasted gray; with the floating preview on (it starts on
         // on phones), the canvas fills the width.
@@ -163,6 +167,22 @@ final class LayoutCheckUITests: XCTestCase {
         let shot = XCUIScreen.main.screenshot()
         if let dir = ProcessInfo.processInfo.environment["LW_SHOT_DIR"] {
             try? shot.pngRepresentation.write(to: URL(fileURLWithPath: dir).appendingPathComponent("16e-upright-names.png"))
+        }
+
+        // Each bottom-bar button opens Apple's standard sheet with its own Done.
+        for (name, inside) in [("Layers", "Add Layer"), ("History", ""), ("Size", "Apply Size"), ("Tools", "")] {
+            let opener = name == "Tools" ? app.buttons["All Tools"].firstMatch : app.buttons[name].firstMatch
+            guard opener.exists, opener.isHittable else { XCTFail("the \(name) button can be tapped"); continue }
+            opener.tap()
+            XCTAssertTrue(app.navigationBars[name].firstMatch.waitForExistence(timeout: 8), "\(name) opens a sheet titled \(name)")
+            if !inside.isEmpty { XCTAssertTrue(app.buttons[inside].firstMatch.waitForExistence(timeout: 5), "\(name) sheet shows \(inside)") }
+            if let dir = ProcessInfo.processInfo.environment["LW_SHOT_DIR"] {
+                try? XCUIScreen.main.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: dir).appendingPathComponent("16e-sheet-\(name).png"))
+            }
+            let done = app.buttons["Done"].firstMatch
+            XCTAssertTrue(done.waitForExistence(timeout: 5), "\(name) sheet has Done")
+            done.tap()
+            XCTAssertTrue(app.buttons["Export"].firstMatch.waitForExistence(timeout: 8), "back at the editor after \(name)")
         }
     }
 
