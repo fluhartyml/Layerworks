@@ -194,6 +194,7 @@ struct ToolItemButton: View {
 extension Tool {
     /// Which tools stay visible when the toolbar runs short (the Duo's side bar, a narrow
     /// window); the system's overflow holds the rest (HIG, Toolbars).
+    @available(iOS 27.0, macOS 26.1, *)
     var visibilityPriority: ToolbarItemVisibilityPriority {
         // REM: his word 12-02 09:3x: "canvas palette mask and text are more important" — they
         // lead. His 09:4x: "the palette and paintdrop are related so why are they so far apart?" —
@@ -264,9 +265,17 @@ struct ToolInspector: View {
         Form {
             if showsNames {
                 Section {
-                    LabeledContent("Tool", value: editor.tool.title)
+                    LabeledContent {
+                        Text(editor.tool.title).foregroundStyle(.primary).padding(.horizontal, 6).padding(.vertical, 2).background(Color.primary.opacity(0.07), in: Capsule())
+                    } label: {
+                        Text("Tool").foregroundStyle(.primary).padding(.horizontal, 6).padding(.vertical, 2).background(Color.primary.opacity(0.07), in: Capsule())
+                    }
                         .accessibilityIdentifier("Current tool")
-                    LabeledContent("Layer", value: document.layer(editor.selectedLayer)?.name ?? "None")
+                    LabeledContent {
+                        Text(document.layer(editor.selectedLayer)?.name ?? "None").foregroundStyle(.primary).padding(.horizontal, 6).padding(.vertical, 2).background(Color.primary.opacity(0.07), in: Capsule())
+                    } label: {
+                        Text("Layer").foregroundStyle(.primary).padding(.horizontal, 6).padding(.vertical, 2).background(Color.primary.opacity(0.07), in: Capsule())
+                    }
                         .accessibilityIdentifier("Selected layer")
                 }
             }
@@ -347,8 +356,13 @@ struct InfoTip: View {
     let text: String
     @State private var shown = false
     var body: some View {
-        Button { shown.toggle() } label: { Image(systemName: "info.circle") }
+        Button { shown.toggle() } label: {
+            Image(systemName: "info.circle")
+                .frame(minWidth: 44, minHeight: 44)
+                .contentShape(Rectangle())
+        }
             .buttonStyle(.borderless)
+            .foregroundStyle(.primary)
             .accessibilityLabel("About this setting")
             .popover(isPresented: $shown) {
                 Text(text).padding().frame(maxWidth: 280).fixedSize(horizontal: false, vertical: true)
@@ -425,6 +439,7 @@ struct CanvasToolView: View {
     @ObservedObject var document: LayerworksDocument
     @ObservedObject var editor: EditorState
     @Environment(\.undoManager) private var undoManager
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var width = 0
     @State private var height = 0
     @AppStorage("lw.canvas.keepRatio") private var keepRatio = false
@@ -442,17 +457,34 @@ struct CanvasToolView: View {
                     .accessibilityLabel("Resolution")
                     .focused($typing)
                     .numberKeyboard()
-                Text("ppi").foregroundStyle(.secondary)
+                Text("ppi").foregroundStyle(.primary)
                 InfoTip(text: "Pixels per inch when the picture is printed. 300 is standard for print — set it first, because print sizes are worked out from it.")
             }
-        } header: { Text("Resolution") }
+        } header: { Text("Resolution").foregroundStyle(.primary) }
 
         Section {
-            HStack {
-                TextField("Width", value: $width, format: .number).accessibilityLabel("Width").focused($typing).numberKeyboard()
-                Text("×")
-                TextField("Height", value: $height, format: .number).accessibilityLabel("Height").focused($typing).numberKeyboard()
-                Text("px").foregroundStyle(.secondary)
+            Group {
+                if dynamicTypeSize.isAccessibilitySize {
+                    VStack(alignment: .leading, spacing: 8) {
+                        HStack {
+                            Text("W").foregroundStyle(.primary)
+                            TextField("Width", value: $width, format: .number).accessibilityLabel("Width").focused($typing).numberKeyboard()
+                            Text("px").foregroundStyle(.primary)
+                        }
+                        HStack {
+                            Text("H").foregroundStyle(.primary)
+                            TextField("Height", value: $height, format: .number).accessibilityLabel("Height").focused($typing).numberKeyboard()
+                            Text("px").foregroundStyle(.primary)
+                        }
+                    }
+                } else {
+                    HStack {
+                        TextField("Width", value: $width, format: .number).accessibilityLabel("Width").focused($typing).numberKeyboard()
+                        Text("×")
+                        TextField("Height", value: $height, format: .number).accessibilityLabel("Height").focused($typing).numberKeyboard()
+                        Text("px").foregroundStyle(.primary)
+                    }
+                }
             }
             .onChange(of: width) { old, new in
                 if keepRatio, old > 0, new != document.manifest.canvasWidth {
@@ -461,15 +493,30 @@ struct CanvasToolView: View {
                 }
             }
             Toggle("Keep proportions", isOn: $keepRatio).accessibilityLabel("Keep proportions")
-            HStack {
-                Button("Apply Size") { apply(width, height) }
-                    .disabled(width == document.manifest.canvasWidth && height == document.manifest.canvasHeight)
-                    .buttonStyle(.borderless)
-                Spacer()
-                Button("Swap Width and Height") { apply(document.manifest.canvasHeight, document.manifest.canvasWidth) }
-                    .disabled(document.manifest.canvasWidth == document.manifest.canvasHeight)
-                    .buttonStyle(.borderless)
-                    .help("Landscape ↔ portrait. A square does not change.")
+            ViewThatFits(in: .horizontal) {
+                HStack {
+                    Button("Apply Size") { apply(width, height) }
+                        .disabled(width == document.manifest.canvasWidth && height == document.manifest.canvasHeight)
+                        .buttonStyle(.borderless)
+                        .frame(minHeight: 44)
+                    Spacer()
+                    Button("Swap Width and Height") { apply(document.manifest.canvasHeight, document.manifest.canvasWidth) }
+                        .disabled(document.manifest.canvasWidth == document.manifest.canvasHeight)
+                        .buttonStyle(.borderless)
+                        .frame(minHeight: 44)
+                        .help("Landscape ↔ portrait. A square does not change.")
+                }
+                VStack(alignment: .leading, spacing: 4) {
+                    Button("Apply Size") { apply(width, height) }
+                        .disabled(width == document.manifest.canvasWidth && height == document.manifest.canvasHeight)
+                        .buttonStyle(.borderless)
+                        .frame(minHeight: 44)
+                    Button("Swap Width and Height") { apply(document.manifest.canvasHeight, document.manifest.canvasWidth) }
+                        .disabled(document.manifest.canvasWidth == document.manifest.canvasHeight)
+                        .buttonStyle(.borderless)
+                        .frame(minHeight: 44)
+                        .help("Landscape ↔ portrait. A square does not change.")
+                }
             }
             Menu("Size Presets") {
                 ForEach(CanvasPreset.groups, id: \.0) { group in
@@ -483,7 +530,7 @@ struct CanvasToolView: View {
                     }
                 }
             }
-        } header: { Text("Size") }
+        } header: { Text("Size").foregroundStyle(.primary) }
         .onAppear(perform: sync)
         .onChange(of: document.manifest.canvasWidth) { _, _ in sync() }
         .onChange(of: document.manifest.canvasHeight) { _, _ in sync() }

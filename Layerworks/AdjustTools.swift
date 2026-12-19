@@ -248,10 +248,32 @@ struct AdjustCommands: Commands {
 struct PlaygroundToolView: View {
     @ObservedObject var document: LayerworksDocument
     @ObservedObject var editor: EditorState
+
+    var body: some View {
+        #if canImport(ImagePlayground)
+        if #available(iOS 18.1, macOS 15.1, *) {
+            PlaygroundToolSupportedView(document: document, editor: editor)
+        } else {
+            Section {
+                Text("Image Playground requires iOS 18.1 or macOS 15.1 or newer.")
+                    .foregroundStyle(.secondary)
+            } header: { Text("Image Playground") }
+        }
+        #else
+        Section {
+            Text("Image Playground isn't available on this device.").foregroundStyle(.secondary)
+        } header: { Text("Image Playground") }
+        #endif
+    }
+}
+
+#if canImport(ImagePlayground)
+@available(iOS 18.1, macOS 15.1, *)
+private struct PlaygroundToolSupportedView: View {
+    @ObservedObject var document: LayerworksDocument
+    @ObservedObject var editor: EditorState
     @Environment(\.undoManager) private var undoManager
-    #if canImport(ImagePlayground)
     @Environment(\.supportsImagePlayground) private var supported
-    #endif
     @State private var showing = false
     @State private var filtering = false
     @State private var words = ""
@@ -260,7 +282,6 @@ struct PlaygroundToolView: View {
 
     var body: some View {
         Section {
-            #if canImport(ImagePlayground)
             if supported {
                 TextField("Description", text: $words, prompt: Text("What to make"), axis: .vertical)
                     .lineLimit(1...4)
@@ -275,11 +296,7 @@ struct PlaygroundToolView: View {
                 Text("Image Playground needs Apple Intelligence turned on in System Settings.")
                     .foregroundStyle(.secondary)
             }
-            #else
-            Text("Image Playground isn't available on this device.").foregroundStyle(.secondary)
-            #endif
         } header: { Text("Image Playground") }
-        #if canImport(ImagePlayground)
         .imagePlaygroundSheet(isPresented: $showing,
                               concepts: trimmedWords.isEmpty ? [] : [.text(trimmedWords)],
                               sourceImage: filtering ? source : nil) { url in
@@ -291,7 +308,6 @@ struct PlaygroundToolView: View {
                 editor.status = filtering ? "Restyled on a new layer" : "Added an Image Playground picture"
             }
         }
-        #endif
     }
 
     private var source: Image? {
@@ -299,3 +315,4 @@ struct PlaygroundToolView: View {
         return Image(decorative: cg, scale: 1)
     }
 }
+#endif

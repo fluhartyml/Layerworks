@@ -46,36 +46,23 @@ struct LayersPanel: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            HStack(spacing: 4) {
-                Button {
-                    editor.selectedLayer = document.addLayer(above: editor.selectedLayer, undoManager: undoManager)
-                    editor.status = "Added a layer"
-                } label: {
-                    Label("Add Layer", systemImage: "plus").frame(minWidth: 44, minHeight: 44)
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 8) {
+                    addLayerButton
+                    Spacer(minLength: 4)
+                    mergeButton
+                    linkButton
                 }
-                .help("Add a layer above the selected one")
-                Spacer(minLength: 0)
-                Button("Merge") {
-                    if let id = document.merge(editor.checked, undoManager: undoManager) {
-                        editor.status = "Merged \(editor.checked.count) layers; originals hidden"
-                        editor.checked = []
-                        editor.selectedLayer = id
+                VStack(alignment: .leading, spacing: 4) {
+                    addLayerButton
+                    HStack(spacing: 12) {
+                        mergeButton
+                        linkButton
                     }
                 }
-                .disabled(editor.checked.count < 2)
-                .frame(minHeight: 44)
-                .help("Merge the checked layers into a new layer")
-                Button("Link") {
-                    document.link(editor.checked, undoManager: undoManager)
-                    editor.status = "Linked \(editor.checked.count) layers"
-                    editor.checked = []
-                }
-                .disabled(editor.checked.count < 2)
-                .frame(minHeight: 44)
-                .help("Link the checked layers so they move together")
             }
-            .buttonStyle(.borderless)
-            .padding(.horizontal, 8)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 4)
 
             List {
                 // Shown top of stack first; the model stores bottom first.
@@ -115,6 +102,47 @@ struct LayersPanel: View {
             editor.selectedLayer = document.layers.last { $0.role == .content }?.id ?? document.layers.last?.id
         }
     }
+
+    private var addLayerButton: some View {
+        Button {
+            editor.selectedLayer = document.addLayer(above: editor.selectedLayer, undoManager: undoManager)
+            editor.status = "Added a layer"
+        } label: {
+            Label("Add Layer", systemImage: "plus")
+                .frame(minHeight: 44)
+        }
+        .buttonStyle(.borderless)
+        .foregroundStyle(.primary)
+        .help("Add a layer above the selected one")
+    }
+
+    private var mergeButton: some View {
+        Button("Merge") {
+            if let id = document.merge(editor.checked, undoManager: undoManager) {
+                editor.status = "Merged \(editor.checked.count) layers; originals hidden"
+                editor.checked = []
+                editor.selectedLayer = id
+            }
+        }
+        .disabled(editor.checked.count < 2)
+        .frame(minHeight: 44)
+        .buttonStyle(.borderless)
+        .foregroundStyle(editor.checked.count < 2 ? .secondary : .primary)
+        .help("Merge the checked layers into a new layer")
+    }
+
+    private var linkButton: some View {
+        Button("Link") {
+            document.link(editor.checked, undoManager: undoManager)
+            editor.status = "Linked \(editor.checked.count) layers"
+            editor.checked = []
+        }
+        .disabled(editor.checked.count < 2)
+        .frame(minHeight: 44)
+        .buttonStyle(.borderless)
+        .foregroundStyle(editor.checked.count < 2 ? .secondary : .primary)
+        .help("Link the checked layers so they move together")
+    }
 }
 
 struct LayerRow: View {
@@ -133,6 +161,7 @@ struct LayerRow: View {
     @State private var draftName = ""
     @State private var selectedAt = Date.distantPast
     @FocusState private var nameFocused: Bool
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     private var isSelected: Bool { editor.selectedLayer == layer.id }
     private var isChecked: Bool { editor.checked.contains(layer.id) }
@@ -161,56 +190,7 @@ struct LayerRow: View {
     }
 
     var body: some View {
-        HStack(spacing: 6) {
-            Button {
-                if isChecked { editor.checked.remove(layer.id) } else { editor.checked.insert(layer.id) }
-            } label: {
-                Image(systemName: isChecked ? "checkmark.square.fill" : "square")
-                    .frame(minWidth: 32, minHeight: 44)
-            }
-            .accessibilityLabel("Check \(layer.name) for Merge or Link")
-            .accessibilityValue(isChecked ? "checked" : "not checked")
-
-            if editingName {
-                TextField("Layer name", text: $draftName)
-                    .textFieldStyle(.roundedBorder)
-                    .focused($nameFocused)
-                    .onSubmit { finishRename(save: true) }
-                    .onChange(of: nameFocused) { _, focused in if !focused { finishRename(save: true) } }
-                    #if os(macOS)
-                    .onExitCommand { finishRename(save: false) }
-                    #endif
-                    .frame(maxWidth: .infinity, minHeight: 44)
-                    .accessibilityLabel("Layer name")
-            } else {
-            Button(action: nameClicked) {
-                HStack(spacing: 4) {
-                    Text(layer.name).lineLimit(1)
-                    if layer.linkGroup != nil {
-                        Image(systemName: "link").foregroundStyle(.secondary)
-                            .accessibilityLabel("linked")
-                    }
-                    Spacer(minLength: 0)
-                }
-                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-                .contentShape(Rectangle())
-                .fontWeight(isSelected ? .semibold : .regular)
-            }
-            .accessibilityLabel(layer.name)
-            .accessibilityValue(isSelected ? "selected" : "")
-            .accessibilityAddTraits(isSelected ? .isSelected : [])
-            }
-
-            Button {
-                document.setVisible(layer.id, !layer.isVisible, undoManager: undoManager)
-                editor.status = "\(layer.isVisible ? "Hid" : "Showed") “\(layer.name)”"
-            } label: {
-                Image(systemName: layer.isVisible ? "eye" : "eye.slash")
-                    .foregroundStyle(layer.isVisible ? .green : .red)
-                    .frame(minWidth: 44, minHeight: 44)
-            }
-            .accessibilityLabel(layer.isVisible ? "Hide \(layer.name)" : "Show \(layer.name)")
-        }
+        layout
         .buttonStyle(.borderless)
         .listRowBackground(isSelected ? Color.accentColor.opacity(0.18) : Color.clear)
         .contextMenu {
@@ -233,6 +213,84 @@ struct LayerRow: View {
                     editor.status = "Deleted “\(layer.name)”"
                 }
             }
+        }
+    }
+
+    @ViewBuilder private var layout: some View {
+        if dynamicTypeSize.isAccessibilitySize {
+            // Accessibility text sizes: the name gets the full row width on its own line, so it is
+            // never squeezed into "Lay / er 1" between the check box, eye and reorder handle
+            // (13-inch iPad AX3 shakedown, 2026-12-19). The controls sit on the line below.
+            VStack(alignment: .leading, spacing: 0) {
+                nameArea
+                HStack(spacing: 6) {
+                    checkButton
+                    Spacer(minLength: 0)
+                    eyeButton
+                }
+            }
+        } else {
+            HStack(spacing: 6) {
+                checkButton
+                nameArea
+                eyeButton
+            }
+        }
+    }
+
+    private var checkButton: some View {
+
+        Button {
+            if isChecked { editor.checked.remove(layer.id) } else { editor.checked.insert(layer.id) }
+        } label: {
+            Image(systemName: isChecked ? "checkmark.square.fill" : "square")
+                .frame(minWidth: 32, minHeight: 44)
+        }
+        .accessibilityLabel("Check \(layer.name) for Merge or Link")
+        .accessibilityValue(isChecked ? "checked" : "not checked")
+    }
+
+    private var eyeButton: some View {
+        Button {
+            document.setVisible(layer.id, !layer.isVisible, undoManager: undoManager)
+            editor.status = "\(layer.isVisible ? "Hid" : "Showed") “\(layer.name)”"
+        } label: {
+            Image(systemName: layer.isVisible ? "eye" : "eye.slash")
+                .foregroundStyle(layer.isVisible ? .green : .red)
+                .frame(minWidth: 44, minHeight: 44)
+        }
+        .accessibilityLabel(layer.isVisible ? "Hide \(layer.name)" : "Show \(layer.name)")
+    }
+
+    @ViewBuilder private var nameArea: some View {
+        if editingName {
+            TextField("Layer name", text: $draftName)
+                .textFieldStyle(.roundedBorder)
+                .focused($nameFocused)
+                .onSubmit { finishRename(save: true) }
+                .onChange(of: nameFocused) { _, focused in if !focused { finishRename(save: true) } }
+                #if os(macOS)
+                .onExitCommand { finishRename(save: false) }
+                #endif
+                .frame(maxWidth: .infinity, minHeight: 44)
+                .accessibilityLabel("Layer name")
+        } else {
+        Button(action: nameClicked) {
+            HStack(spacing: 4) {
+                Text(layer.name).lineLimit(2).minimumScaleFactor(0.8)
+                if layer.linkGroup != nil {
+                    Image(systemName: "link").foregroundStyle(.secondary)
+                        .accessibilityLabel("linked")
+                }
+                Spacer(minLength: 0)
+            }
+            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+            .contentShape(Rectangle())
+            .fontWeight(isSelected ? .semibold : .regular)
+        }
+        .accessibilityLabel(layer.name)
+        .accessibilityValue(isSelected ? "selected" : "")
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
         }
     }
 }
@@ -274,7 +332,7 @@ struct HistoryPanel: View {
                     HStack {
                         Text(step.title).lineLimit(1)
                         Spacer(minLength: 4)
-                        Text(step.date, style: .time).foregroundStyle(.secondary).font(.callout)
+                        Text(step.date, style: .time).foregroundStyle(.primary).font(.callout)
                     }
                     .frame(minHeight: 44)
                     .tag(step.id)
@@ -292,20 +350,50 @@ struct HistoryPanel: View {
                     }
                 }
             }
-            HStack {
-                if document.isLookingBack {
-                    Button("Keep This Step") { confirmKeep = true }
-                        .help("Keep the picture as it is here and delete the newer steps")
-                }
-                Spacer(minLength: 0)
-                Button("Optimize History") { editor.optimize(document, undoManager: undoManager) }
-                    .help("Shrink History without losing a step")
-                Button("Purge History…") { editor.askPurge = true }
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 12) {
+                    if document.isLookingBack {
+                        Button("Keep This Step") { confirmKeep = true }
+                            .frame(minHeight: 44)
+                            .foregroundStyle(.primary)
+                            .help("Keep the picture as it is here and delete the newer steps")
+                    }
+                    Spacer(minLength: 0)
+                    Button { editor.optimize(document, undoManager: undoManager) } label: {
+                        Text("Optimize History").foregroundStyle(Color.primary).padding(.horizontal, 12).padding(.vertical, 6).frame(minHeight: 44).background(Color.primary.opacity(0.07), in: Capsule())
+                    }
+                        .foregroundStyle(.primary)
+                        .help("Shrink History without losing a step")
+                    Button { editor.askPurge = true } label: {
+                        Text("Purge History…").foregroundStyle(document.history.count < 2 ? Color.secondary : Color.primary).padding(.horizontal, 12).padding(.vertical, 6).frame(minHeight: 44).background(Color.primary.opacity(0.07), in: Capsule())
+                    }
                     .disabled(document.history.count < 2)
-                    .help("Keep the picture and erase the steps")
+                        .foregroundStyle(document.history.count < 2 ? .secondary : .primary)
+                        .help("Keep the picture and erase the steps")
+                }
+                VStack(alignment: .leading, spacing: 4) {
+                    if document.isLookingBack {
+                        Button("Keep This Step") { confirmKeep = true }
+                            .frame(minHeight: 44)
+                            .foregroundStyle(.primary)
+                            .help("Keep the picture as it is here and delete the newer steps")
+                    }
+                    Button { editor.optimize(document, undoManager: undoManager) } label: {
+                        Text("Optimize History").foregroundStyle(Color.primary).padding(.horizontal, 12).padding(.vertical, 6).frame(minHeight: 44).background(Color.primary.opacity(0.07), in: Capsule())
+                    }
+                        .foregroundStyle(.primary)
+                        .help("Shrink History without losing a step")
+                    Button { editor.askPurge = true } label: {
+                        Text("Purge History…").foregroundStyle(document.history.count < 2 ? Color.secondary : Color.primary).padding(.horizontal, 12).padding(.vertical, 6).frame(minHeight: 44).background(Color.primary.opacity(0.07), in: Capsule())
+                    }
+                    .disabled(document.history.count < 2)
+                        .foregroundStyle(document.history.count < 2 ? .secondary : .primary)
+                        .help("Keep the picture and erase the steps")
+                }
             }
-            .frame(minHeight: 44)
-            .padding(.horizontal, 8)
+            .buttonStyle(.borderless)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 4)
         }
         .confirmationDialog("Delete the \(document.history.count - 1 - document.cursor) newer steps?",
                             isPresented: $confirmKeep, titleVisibility: .visible) {

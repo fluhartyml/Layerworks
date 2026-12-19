@@ -6,6 +6,9 @@
 //
 
 import SwiftUI
+#if canImport(UIKit)
+import UIKit
+#endif
 import UniformTypeIdentifiers
 
 // REM: Build step 2 (Blueprint 028–035) — the editor window on Apple's standard pieces from day
@@ -25,13 +28,10 @@ struct ContentView: View {
     @ObservedObject var document: LayerworksDocument
     @StateObject private var editor = EditorState()
     @Environment(\.undoManager) private var undoManager
-    // Every setting and pane state persists across launches (his rule).
-    @AppStorage("lw.inspector.visible") private var showInspectorWide = true
-    // REM: 2026-12-01 16:39 HIS RULING (via Grok) — the Tool / Layer / Image inspector must show
-    // on the Duo too. Layout follows SIZE CLASS, not device (Apple: "Determine layout based on
-    // size classes, not device type"). In a compact width Apple's .inspector is a sheet; it opens
-    // at half height with the canvas above it still usable. Its own setting, starting on.
-    @AppStorage("lw.inspector.visible.compact") private var showInspectorCompact = true
+    // Inspector defaults to ON automatically whenever a document opens (iPad, Duo, Mac);
+    // the Hide/Show Inspector toggle stays available during the session.
+    @State private var showInspectorWide = true
+    @State private var showInspectorCompact = true
     @PreviewVisibility private var previewVisible
     #if os(iOS)
     @State private var showAbout = false
@@ -56,6 +56,18 @@ struct ContentView: View {
     private var inspectorInWindow: Bool { isCompactWidth || isTallNarrow }
     // Grok 19:48: the upright iPhone with no hinge gets the bottom tool bar; the Duo never does.
     @State private var hasHinge: Bool? = nil
+    private var isDuo: Bool { hasHinge == true }
+    private var usesDuoToolRail: Bool { isDuo && !editor.focusMode }
+    /// iPad (regular width and height, no hinge): the tools sit in the same vertical rail beside
+    /// the canvas as on the Duo, so the top bar holds only Export, Share, Zoom, Hide Inspector and
+    /// About and iPadOS never gathers items behind its overflow button (Michael discourages
+    /// overflow menus wherever the HIG allows; shakedown 2026-12-19 found one on the 13-inch iPad).
+    private var usesPadToolRail: Bool {
+        UIDevice.current.userInterfaceIdiom == .pad && hasHinge == false
+            && horizontalSize == .regular && verticalSize == .regular && !editor.focusMode
+    }
+    private var usesSideToolRail: Bool { usesDuoToolRail || usesPadToolRail }
+
     private var usesPhoneToolBar: Bool {
         horizontalSize == .compact && verticalSize == .regular && hasHinge == false && !editor.focusMode
     }
@@ -63,6 +75,9 @@ struct ContentView: View {
     private var isCompactWidth: Bool { false }
     private var isCompactHeight: Bool { false }
     private var inspectorInWindow: Bool { false }
+    private var isDuo: Bool { false }
+    private var usesDuoToolRail: Bool { false }
+    private var usesPadToolRail: Bool { false }
     private var usesPhoneToolBar: Bool { false }
     #endif
     /// REM: 2026-12-02 14:15 (his real Duo, closed portrait, via Grok): the same two rows sat
@@ -95,44 +110,61 @@ struct ContentView: View {
         // system's side toolbar; in a regular width it is Apple's inspector column.
         // Compact height (iPhone sideways): no room under the canvas, so the inspector sits
         // beside it (Grok 15:38 plan: "keep the canvas visible beside tool settings").
-        let stack = isCompactHeight ? AnyLayout(HStackLayout(spacing: 0)) : AnyLayout(VStackLayout(spacing: 0))
-        stack {
-            CanvasView(document: document, editor: editor)
-                .overlay(alignment: .topLeading) {
-                    // Focus mode keeps one way back on screen (iPhone has no menu bar).
-                    if editor.focusMode {
-                        Button { editor.toggleFocusMode() } label: {
-                            Label("Exit Canvas Focus", systemImage: "arrow.down.right.and.arrow.up.left")
-                                .labelStyle(.iconOnly)
-                                .frame(width: 44, height: 44)
-                        }
-                        .buttonStyle(.borderless)
-                        .background(.regularMaterial, in: Circle())
-                        .help("Exit Canvas Focus")
-                        .padding(12)
-                    }
-                }
-            if inspectorInWindow && (showInspector || usesPhoneToolBarAnywhere) && !editor.focusMode {
+        let stack = (isCompactHeight || (isDuo && !inspectorInWindow))
+            ? AnyLayout(HStackLayout(spacing: 0))
+            : AnyLayout(VStackLayout(spacing: 0))
+        HStack(spacing: 0) {
+            #if os(iOS)
+            if usesSideToolRail {
+                DuoToolRail(editor: editor,
+                            sheet: $phoneSheet,
+                            showInspector: Binding(get: { showInspector }, set: { showInspector = $0 }),
+                            showsInspectorToggle: !usesPadToolRail)
                 Divider()
-                if usesPhoneToolBarAnywhere {
-                    // REM: Amber 04.003: Layers and History moved to the bottom bar's sheets; the tool's settings stay
-                    // under the canvas, uncramped.
-                    ToolInspector(document: document, editor: editor, showsNames: false)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                } else {
-                    InspectorColumn(document: document, editor: editor, showsNames: !namesInSubtitle)
-                        .frame(maxWidth: isCompactHeight ? 320 : .infinity, maxHeight: .infinity)
+            }
+            #endif
+            stack {
+                CanvasView(document: document, editor: editor)
+                    .overlay(alignment: .topLeading) {
+                        // Focus mode keeps one way back on screen (iPhone has no menu bar).
+                        if editor.focusMode {
+                            Button { editor.toggleFocusMode() } label: {
+                                Label("Exit Canvas Focus", systemImage: "arrow.down.right.and.arrow.up.left")
+                                    .labelStyle(.iconOnly)
+                                    .frame(width: 44, height: 44)
+                            }
+                            .buttonStyle(.borderless)
+                            .background(.regularMaterial, in: Circle())
+                            .help("Exit Canvas Focus")
+                            .padding(12)
+                        }
+                    }
+                if (inspectorInWindow || isDuo) && (showInspector || usesPhoneToolBarAnywhere) && !editor.focusMode {
+                    Divider()
+                    if usesPhoneToolBarAnywhere {
+                        // REM: Amber 04.003: Layers and History moved to the bottom bar's sheets; the tool's settings stay
+                        // under the canvas, uncramped.
+                        ToolInspector(document: document, editor: editor, showsNames: false)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    } else if isDuo && !inspectorInWindow {
+                        InspectorColumn(document: document, editor: editor, showsNames: !namesInSubtitle)
+                            .frame(width: 300)
+                            .frame(maxHeight: .infinity)
+                    } else {
+                        InspectorColumn(document: document, editor: editor, showsNames: !namesInSubtitle)
+                            .frame(maxWidth: isCompactHeight ? 320 : .infinity, maxHeight: .infinity)
+                    }
                 }
             }
         }
         #if os(iOS)
-        .safeAreaBar(edge: .bottom) {
-            if usesPhoneToolBar { PhoneToolBar(editor: editor, sheet: $phoneSheet) }
+        .phoneBottomBar(visible: usesPhoneToolBar) {
+            PhoneToolBar(editor: editor, sheet: $phoneSheet)
         }
         .background { HingeReader(hasHinge: $hasHinge) }
         // REM: his 12-02 13:58 "two book spines": on the upright iPhone the tool and layer names sit
         // in Apple's navigation subtitle, not in two rows above Layers / History.
-        .navigationSubtitle(namesInSubtitle ? phoneSubtitle : "")
+        .iosNavigationSubtitle(namesInSubtitle ? phoneSubtitle : "")
         #else
         .navigationSubtitle(editor.status)
         #endif
@@ -152,7 +184,7 @@ struct ContentView: View {
         .toolbar(id: "editor") {
             // 030: on the document bar, Export and Share (About is in the Mac's app menu).
             // REM: Amber 04.004: on the upright iPhone, Export lives in the bottom bar; the top keeps the one Share button.
-            if !usesPhoneToolBarAnywhere {
+            if !usesPhoneToolBarAnywhere && !isDuo {
                 ToolbarItem(id: "export") {
                     Button { editor.exporting = true } label: { Label("Export", systemImage: "square.and.arrow.up.on.square") }
                         .help("Export… (⌘E)")
@@ -170,7 +202,7 @@ struct ContentView: View {
             if !editor.focusMode {
                 ToolbarItem(id: "zoom", placement: topItemPlacement) { zoomMenu }
             }
-            if !usesPhoneToolBarAnywhere {
+            if !usesPhoneToolBarAnywhere && !isDuo {
                 ToolbarItem(id: "inspector") {
                     Button {
                         showInspector.toggle()
@@ -181,11 +213,12 @@ struct ContentView: View {
                     .help(showInspector ? "Hide Inspector" : "Show Inspector")
                     .disabled(editor.focusMode)
                 }
+                .withHighVisibilityPriority()
             }
             #if os(iOS)
             // M5: the build and commit, one tap away (the Mac has Layerworks ▸ About). On the upright iPhone it sits in the zoom menu, so
             // the top bar is only Share and Zoom and iOS adds no "…" overflow button (Amber 04.004).
-            if !usesPhoneToolBarAnywhere {
+            if !usesPhoneToolBarAnywhere && !isDuo {
                 ToolbarItem(id: "about") {
                     Button { showAbout = true } label: { Label("About Layerworks", systemImage: "info.circle") }
                 }
@@ -198,7 +231,7 @@ struct ContentView: View {
             // Kept from the pill: 2026-12-02 14:05 HIS WORD (via Grok) "I hate truncated sentences",
             // and 12-04 16:2x "the text inside should fit the width so its one line".
             #endif
-            if !editor.focusMode && !usesPhoneToolBarAnywhere {
+            if !editor.focusMode && !usesPhoneToolBarAnywhere && !isDuo && !usesPadToolRail {
                 // Every tool is its own labeled toolbar item (Text and Image keep their art, his
                 // 16:28 ruling). Frequent tools have high visibility priority, so when space runs
                 // short the system's own overflow holds the rare ones — no custom More menu.
@@ -206,13 +239,15 @@ struct ContentView: View {
                 // REM: 2026-12-04 HIS ORDER (Tool.macToolGroups): a fixed gap opens each group so
                 // the system draws every group as its own capsule. Mac only — iPad / Duo unchanged.
                 ForEach(Tool.macToolGroups.indices, id: \.self) { g in
-                    ToolbarSpacer(.fixed, placement: Self.toolPlacement)
+                    if #available(macOS 26.0, *) {
+                        ToolbarSpacer(.fixed, placement: Self.toolPlacement)
+                    }
                     ForEach(Tool.macToolGroups[g]) { tool in
                         ToolbarItem(id: "tool.\(tool.rawValue)", placement: Self.toolPlacement) {
                             ToolItemButton(tool: tool, editor: editor)
                         }
                         .defaultCustomization(tool.showsByDefault ? .visible : .hidden)
-                        .visibilityPriority(tool.visibilityPriority)
+                        .withVisibilityPriority(for: tool)
                     }
                 }
                 #else
@@ -221,7 +256,7 @@ struct ContentView: View {
                         ToolItemButton(tool: tool, editor: editor)
                     }
                     .defaultCustomization(tool.showsByDefault ? .visible : .hidden)
-                    .visibilityPriority(tool.visibilityPriority)
+                    .withVisibilityPriority(for: tool)
                 }
                 #endif
             }
@@ -303,7 +338,7 @@ struct ContentView: View {
     /// them behind a "…" button, which Michael discourages wherever the HIG allows.
     private var topItemPlacement: ToolbarItemPlacement {
         #if os(iOS)
-        usesPhoneToolBarAnywhere ? .topBarTrailing : .automatic
+        (usesPhoneToolBarAnywhere || isDuo) ? .topBarTrailing : .automatic
         #else
         .automatic
         #endif
@@ -331,7 +366,7 @@ struct ContentView: View {
             Toggle(isOn: $previewVisible) { Label("Floating Preview", systemImage: "photo.on.rectangle") }
             Button("Canvas Focus", systemImage: "arrow.up.left.and.arrow.down.right") { editor.toggleFocusMode() }
             #if os(iOS)
-            if usesPhoneToolBarAnywhere {
+            if usesPhoneToolBarAnywhere || isDuo {
                 Divider()
                 Button("About Layerworks", systemImage: "info.circle") { showAbout = true }
             }
@@ -347,7 +382,7 @@ struct ContentView: View {
 
     /// Focus mode hides the inspector without forgetting whether it was open.
     private var inspectorBinding: Binding<Bool> {
-        Binding(get: { showInspector && !editor.focusMode && !inspectorInWindow },
+        Binding(get: { showInspector && !editor.focusMode && !inspectorInWindow && !isDuo },
                 set: { if !editor.focusMode { showInspector = $0 } })
     }
 }
@@ -370,11 +405,12 @@ struct AboutSheet: View {
         NavigationStack {
             Form {
                 Section {
+                    Text("Layerworks").foregroundStyle(.primary).padding(.horizontal, 6).padding(.vertical, 2).background(Color.primary.opacity(0.07), in: Capsule())
                     LabeledContent("Version", value: BuildStamp.version)
                     LabeledContent("Build", value: BuildStamp.buildNumber)
                     LabeledContent("Commit", value: BuildStamp.commit)
                     LabeledContent("Built", value: BuildStamp.built)
-                } header: { Text("Layerworks") }
+                }
             }
             .formStyle(.grouped)
             .noSheetBackArrow()
@@ -414,11 +450,60 @@ struct InspectorColumn: View {
     // out (the Duo layout check, 2026-12-01, found the tool settings at zero height).
     VStack(spacing: 0) {
         ToolInspector(document: document, editor: editor, showsNames: showsNames)
-            .frame(minHeight: 160, maxHeight: .infinity)
+            .frame(minHeight: 110, maxHeight: .infinity)
         Divider()
         LayersAndHistory(document: document, editor: editor)
-            .frame(minHeight: 160, maxHeight: .infinity)
+            .frame(minHeight: 110, maxHeight: .infinity)
     }
     #endif
     }
 }
+
+private extension CustomizableToolbarContent {
+    @ToolbarContentBuilder
+    func withHighVisibilityPriority() -> some CustomizableToolbarContent {
+        if #available(iOS 27.0, macOS 26.1, *) {
+            self.visibilityPriority(.high)
+        } else {
+            self
+        }
+    }
+
+    @ToolbarContentBuilder
+    func withVisibilityPriority(for tool: Tool) -> some CustomizableToolbarContent {
+        if #available(iOS 27.0, macOS 26.1, *) {
+            self.visibilityPriority(tool.visibilityPriority)
+        } else {
+            self
+        }
+    }
+}
+
+#if os(iOS)
+private extension View {
+    @ViewBuilder
+    func phoneBottomBar<Bar: View>(visible: Bool, @ViewBuilder content: @escaping () -> Bar) -> some View {
+        if #available(iOS 26.0, *) {
+            self.safeAreaBar(edge: .bottom) {
+                if visible { content() }
+            }
+        } else {
+            self.safeAreaInset(edge: .bottom, spacing: 0) {
+                if visible {
+                    content()
+                        .background(.bar)
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    func iosNavigationSubtitle(_ subtitle: String) -> some View {
+        if #available(iOS 26.0, *) {
+            self.navigationSubtitle(subtitle)
+        } else {
+            self
+        }
+    }
+}
+#endif

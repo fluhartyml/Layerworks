@@ -121,9 +121,13 @@ struct PhoneToolBar: View {
             .labelsHidden()
 
             Button { sheet = .tools } label: {
-                Text("Tools").frame(minHeight: 44)
+                Text("Tools")
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.75)
+                    .frame(minHeight: 44)
             }
             .buttonStyle(.borderless)
+            .foregroundStyle(.primary)
             .accessibilityIdentifier("All Tools")
         }
         .padding(.horizontal)
@@ -144,12 +148,17 @@ struct PhoneToolBar: View {
         Button(action: action) {
             VStack(spacing: 2) {
                 Image(systemName: symbol).imageScale(.large)
-                Text(title).font(.caption2)
+                Text(title)
+                    .font(.caption)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
             }
+            .padding(.horizontal, 2)
             .frame(maxWidth: .infinity, minHeight: 48)
             .contentShape(Rectangle())
         }
         .buttonStyle(.borderless)
+        .foregroundStyle(.primary)
         .accessibilityLabel(title)
     }
 }
@@ -204,6 +213,102 @@ struct PhoneSheetView: View {
                 .accessibilityLabel(tool.accessibilityName)
             }
         }
+    }
+}
+
+/// Vertical tool rail docked beside the canvas on iPhone Duo (folded and unfolded, portrait and
+/// landscape). Keeps tools in a vertical bar beside the canvas (never under it) and keeps All Tools,
+/// Export, and Inspector directly reachable so iOS 27.1 never collapses them into a "…" overflow menu.
+struct DuoToolRail: View {
+    @ObservedObject var editor: EditorState
+    @Binding var sheet: PhoneSheet?
+    @Binding var showInspector: Bool
+    /// iPad keeps Hide Inspector in its top bar, so its rail leaves the toggle out.
+    var showsInspectorToggle = true
+
+    private var railTools: [Tool] {
+        var tools: [Tool] = [.canvas, .palette, .bucket, .mask, .text, .pen, .playground, .cutout, .lasso]
+        if !tools.contains(editor.tool) { tools.insert(editor.tool, at: 0) }
+        return tools
+    }
+
+    var body: some View {
+        VStack(spacing: 6) {
+            ScrollView(.vertical) {
+                VStack(spacing: 6) {
+                    ForEach(railTools) { tool in
+                        let chosen = editor.tool == tool
+                        Button {
+                            editor.tool = tool
+                            editor.status = "\(tool.title) tool"
+                        } label: {
+                            ToolIcon(tool: tool)
+                                .frame(width: 44, height: 44)
+                                .contentShape(Rectangle())
+                                .background(chosen ? Color.accentColor.opacity(0.2) : Color.clear,
+                                            in: RoundedRectangle(cornerRadius: 10))
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: 10)
+                                        .stroke(chosen ? Color.accentColor : Color.clear, lineWidth: 1.5)
+                                )
+                        }
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
+                        .buttonStyle(.plain)
+                        .foregroundStyle(chosen ? Color.accentColor : Color.primary)
+                        .accessibilityLabel(tool.accessibilityName)
+                        .accessibilityAddTraits(chosen ? .isSelected : [])
+                    }
+                }
+                .padding(.vertical, 6)
+            }
+            .scrollIndicators(.hidden)
+
+            Divider()
+
+            Button { sheet = .tools } label: {
+                Image(systemName: "square.grid.2x2")
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
+            }
+            .frame(width: 44, height: 44)
+            .contentShape(Rectangle())
+            .buttonStyle(.plain)
+            .foregroundStyle(.primary)
+            .accessibilityIdentifier("All Tools")
+            .accessibilityLabel("All Tools")
+
+            Button { editor.exporting = true } label: {
+                Image(systemName: "square.and.arrow.up.on.square")
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
+            }
+            .frame(width: 44, height: 44)
+            .contentShape(Rectangle())
+            .buttonStyle(.plain)
+            .foregroundStyle(.primary)
+            .accessibilityIdentifier("Export")
+            .accessibilityLabel("Export")
+
+            if showsInspectorToggle {
+            Button { showInspector.toggle() } label: {
+                Image(systemName: "sidebar.trailing")
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
+                    .background(showInspector ? Color.accentColor.opacity(0.2) : Color.clear,
+                                in: RoundedRectangle(cornerRadius: 10))
+            }
+            .frame(width: 44, height: 44)
+            .contentShape(Rectangle())
+            .buttonStyle(.plain)
+            .foregroundStyle(showInspector ? Color.accentColor : Color.primary)
+            .accessibilityLabel(showInspector ? "Hide Inspector" : "Show Inspector")
+            .accessibilityAddTraits(showInspector ? .isSelected : [])
+            }
+        }
+        .padding(.vertical, 4)
+        .frame(width: 56)
+        .background(.bar)
     }
 }
 #endif
