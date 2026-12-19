@@ -65,8 +65,51 @@ struct LayerworksApp: App {
         #if os(macOS)
         Settings { CommandSettingsView() }
         #endif
+        // Michael 2026-12-19: Apple's native layers glyph, large and centered in the open space
+        // above the native "Layerworks" title on the document launch screen. The title stays
+        // Apple's own; the overlay draws only the glyph.
+        // DocumentGroupLaunchScene is iOS 18+, so it is gated and the iOS 17.0 floor stays.
+        #if os(iOS)
+        if #available(iOS 18.0, *) {
+            DocumentGroupLaunchScene("Layerworks") {
+                NewDocumentButton("Create Document")
+            } overlayAccessoryView: { geometry in
+                LaunchLayersGlyph(geometry: geometry)
+            }
+        }
+        #endif
     }
 }
+
+#if os(iOS)
+/// Apple's square.3.layers.3d.top.filled SF Symbol, hierarchical in the accent color,
+/// centered above the native "Layerworks" title, clear of the top bezel.
+@available(iOS 18.0, *)
+struct LaunchLayersGlyph: View {
+    let geometry: DocumentLaunchGeometryProxy
+
+    var body: some View {
+        let frame = geometry.frame
+        // Measured on the unfolded Duo: the native title starts about 24% down the screen.
+        // Center the glyph in the open space between the status bar and the title.
+        let landscape = frame.width > frame.height
+        let titleTop = frame.height * 0.238
+        // Portrait: approved placement on the unfolded Duo, kept as is.
+        // Landscape (unfolded Duo side by side): the title sits in the left half, so the
+        // glyph goes above it there, clear of the top edge (the portrait y clipped it).
+        let y = landscape ? frame.height * 0.25 : max(120, (72 + titleTop) / 2) - 82
+        let x = landscape ? frame.width * 0.254 : frame.midX
+        Image(systemName: "square.3.layers.3d.top.filled")
+            .symbolRenderingMode(.hierarchical)
+            .foregroundStyle(Color.accentColor)
+            .font(.system(size: 96, weight: .regular))
+            .accessibilityHidden(true)
+            .position(x: x, y: y)
+            // The overlay spans the launch screen; let taps reach Create Document underneath.
+            .allowsHitTesting(false)
+    }
+}
+#endif
 
 /// Blueprint 029 — zoom and canvas focus in Apple's View menu, with the usual shortcuts
 /// (⌘= / ⌘− / ⌘0 like Preview and Safari; ⌘9 fits the width). On iPad they work from a
