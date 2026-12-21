@@ -42,6 +42,8 @@ struct ContentView: View {
     private var isCompactHeight: Bool { verticalSize == .compact }
     /// The editor's own size, so a tall, narrow regular-width space can be told apart.
     @State private var editorSize: CGSize = .zero
+    /// True while the software keyboard is on screen (see keyboardLayoutLatch).
+    @State private var keyboardVisible = false
     // REM: Grok's Duo screen-space notes 2026-12-02 13:10 (measured on HIS real Duo, his 10:25 ask
     // "maximize and streamline screen real estate"): closed Duo upright is regular width, 669 × 951
     // pt, so Apple's inspector column took 300 pt (45%) and covered the right of a picture that was
@@ -49,11 +51,27 @@ struct ContentView: View {
     // taller than wide and a 300 pt column would leave the canvas under 60% of the width, the
     // inspector goes under the canvas, as in a compact width. iPad 11"/13" upright keep the column
     // (300 of 820+ pt); the open Duo side by side is wide, so it is unchanged.
-    private var isTallNarrow: Bool {
+    /// REM: 2026-12-21 keyboard bug (App Review rejected 1.0 (55)): the software keyboard shrinks this
+    /// view's height, so on the folded Duo (669 × 951 pt) the space turned wider than tall while a
+    /// field was being tapped. isTallNarrow then flipped, the inspector moved from under the canvas
+    /// to beside it, and the tool settings were rebuilt — the cursor flashed and the keyboard closed
+    /// (then bounced back). While the keyboard is up the last answer from before it opened is kept,
+    /// so the layout never changes just because someone is typing.
+    @State private var tallNarrowBeforeKeyboard = false
+    private var isTallNarrowNow: Bool {
         editorSize.height > editorSize.width && editorSize.width > 0 && 300 / editorSize.width > 0.4
+    }
+    private var isTallNarrow: Bool {
+        keyboardVisible ? tallNarrowBeforeKeyboard : isTallNarrowNow
     }
     /// The inspector sits in the window under (or beside) the canvas instead of Apple's column.
     private var inspectorInWindow: Bool { isCompactWidth || isTallNarrow }
+    /// Same keyboard latch for "compact height": a keyboard can turn a regular height compact on a
+    /// short screen held sideways, which would swap the stacked layout for the side-by-side one.
+    @State private var compactHeightBeforeKeyboard = false
+    private var layoutCompactHeight: Bool {
+        keyboardVisible ? compactHeightBeforeKeyboard : isCompactHeight
+    }
     // Grok 19:48: the upright iPhone with no hinge gets the bottom tool bar; the Duo never does.
     @State private var hasHinge: Bool? = nil
     private var isDuo: Bool { hasHinge == true }
@@ -79,6 +97,7 @@ struct ContentView: View {
     private var usesDuoToolRail: Bool { false }
     private var usesPadToolRail: Bool { false }
     private var usesPhoneToolBar: Bool { false }
+    private var layoutCompactHeight: Bool { false }
     #endif
     /// REM: 2026-12-02 14:15 (his real Duo, closed portrait, via Grok): the same two rows sat
     /// above Layers / History there too. Whenever the inspector sits in the window under the
@@ -110,7 +129,7 @@ struct ContentView: View {
         // system's side toolbar; in a regular width it is Apple's inspector column.
         // Compact height (iPhone sideways): no room under the canvas, so the inspector sits
         // beside it (Grok 15:38 plan: "keep the canvas visible beside tool settings").
-        let stack = (isCompactHeight || (isDuo && !inspectorInWindow))
+        let stack = (layoutCompactHeight || (isDuo && !inspectorInWindow))
             ? AnyLayout(HStackLayout(spacing: 0))
             : AnyLayout(VStackLayout(spacing: 0))
         HStack(spacing: 0) {
@@ -146,13 +165,14 @@ struct ContentView: View {
                         // under the canvas, uncramped.
                         ToolInspector(document: document, editor: editor, showsNames: false)
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    } else if isDuo && !inspectorInWindow {
-                        InspectorColumn(document: document, editor: editor, showsNames: !namesInSubtitle)
-                            .frame(width: 300)
-                            .frame(maxHeight: .infinity)
                     } else {
+                        // One InspectorColumn for both Duo placements (beside the canvas when wide,
+                        // under it when tall and narrow) so a placement change never rebuilds the
+                        // tool settings and drops a text field's keyboard focus.
+                        let beside = isDuo && !inspectorInWindow
                         InspectorColumn(document: document, editor: editor, showsNames: !namesInSubtitle)
-                            .frame(maxWidth: isCompactHeight ? 320 : .infinity, maxHeight: .infinity)
+                            .frame(width: beside ? 300 : nil)
+                            .frame(maxWidth: beside ? 300 : (layoutCompactHeight ? 320 : .infinity), maxHeight: .infinity)
                     }
                 }
             }
@@ -176,6 +196,20 @@ struct ContentView: View {
         // Measured OUTSIDE the inspector column (its width included), so opening the column can't
         // change the answer and flip the layout back and forth.
         .onGeometryChange(for: CGSize.self) { $0.size } action: { editorSize = $0 }
+        .keyboardLayoutLatch(visible: $keyboardVisible)
+        // Remember the layout answers while no keyboard is up, so they can be held while it is.
+        .onChange(of: editorSize, initial: true) { _, _ in
+            if !keyboardVisible { tallNarrowBeforeKeyboard = isTallNarrowNow }
+        }
+        .onChange(of: verticalSize, initial: true) { _, _ in
+            if !keyboardVisible { compactHeightBeforeKeyboard = isCompactHeight }
+        }
+        .onChange(of: keyboardVisible) { _, up in
+            if !up {
+                tallNarrowBeforeKeyboard = isTallNarrowNow
+                compactHeightBeforeKeyboard = isCompactHeight
+            }
+        }
         #endif
         // REM: 2026-12-04 15:5x HIS WORD: featured tools were hidden behind >> and "not all shown
         // tools are useful every day" → Apple's customizable toolbar (Customize Toolbar…: right-click
@@ -478,6 +512,29 @@ private extension CustomizableToolbarContent {
         }
     }
 }
+
+#if os(iOS)
+/// Reports whether the software keyboard is on screen, and remembers the layout answers from just
+/// before it opened (keyboard bug, 2026-12-21). Standard UIKit keyboard notifications.
+private extension View {
+    func keyboardLayoutLatch(visible: Binding<Bool>) -> some View {
+        modifier(KeyboardLayoutLatch(visible: visible))
+    }
+}
+
+private struct KeyboardLayoutLatch: ViewModifier {
+    @Binding var visible: Bool
+    func body(content: Content) -> some View {
+        content
+            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in
+                if !visible { visible = true }
+            }
+            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardDidHideNotification)) { _ in
+                if visible { visible = false }
+            }
+    }
+}
+#endif
 
 #if os(iOS)
 private extension View {
