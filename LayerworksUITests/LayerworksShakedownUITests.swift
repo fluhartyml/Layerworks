@@ -106,8 +106,19 @@ final class LayerworksShakedownUITests: XCTestCase {
             let hideInsp = app.buttons["Hide Inspector"].firstMatch
             XCTAssertTrue(hideInsp.waitForExistence(timeout: 5) && hideInsp.isHittable,
                           "[\(prefix)-portrait] Inspector must be ON automatically on Duo (Hide Inspector button visible)")
+            // 2026-12-22: folded Duo portrait lets Tool, Layers and History take turns owning the
+            // bottom inspector (Tool first), so Layers is one tap on its segment away.
+            let duoPanelPicker = app.segmentedControls["Inspector panel"].firstMatch
+            if duoPanelPicker.exists {
+                duoPanelPicker.buttons["Layers"].firstMatch.tap()
+                sleep(1)
+            }
             XCTAssertTrue(app.buttons["Add Layer"].firstMatch.waitForExistence(timeout: 5),
                           "[\(prefix)-portrait] Layers panel (Add Layer) must be directly visible on Duo")
+            if duoPanelPicker.exists {
+                duoPanelPicker.buttons["Tool"].firstMatch.tap()
+                sleep(1)
+            }
             XCTAssertTrue(app.buttons["All Tools"].firstMatch.isHittable,
                           "[\(prefix)-portrait] All Tools must be directly reachable on Duo vertical rail")
             XCTAssertTrue(app.buttons["Export"].firstMatch.isHittable,

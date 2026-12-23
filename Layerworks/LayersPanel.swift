@@ -108,11 +108,20 @@ struct LayersPanel: View {
             editor.selectedLayer = document.addLayer(above: editor.selectedLayer, undoManager: undoManager)
             editor.status = "Added a layer"
         } label: {
+            #if os(iOS)
+            // Inside Layers the "+" alone is clear; VoiceOver still hears "Add Layer".
+            Image(systemName: "plus")
+                .font(.body.weight(.semibold))
+                .frame(minWidth: 44, minHeight: 44)
+                .contentShape(Rectangle())
+            #else
             Label("Add Layer", systemImage: "plus")
                 .frame(minHeight: 44)
+            #endif
         }
         .buttonStyle(.borderless)
         .foregroundStyle(.primary)
+        .accessibilityLabel("Add Layer")
         .help("Add a layer above the selected one")
     }
 
@@ -324,76 +333,72 @@ struct HistoryPanel: View {
                     .font(.callout)
                     .padding(8)
             }
-            // The selected row IS the step on screen: Apple's own List selection, so a click,
-            // a tap or the arrow keys look at a step.
+            // The selected row IS the step on screen. On the Mac, Apple's own List selection: a click
+            // or the arrow keys look at a step.
+            #if os(iOS)
+            // REM: 2026-12-22 iPhone History: List(selection:) ignores ordinary taps on iOS unless the
+            // list is in Edit mode, so each step is its own plain button that looks at that step.
+            // REM: 2026-12-22 AX3 History: looking back adds the Keep line under the list, which
+            // shrank the list so the tapped earlier step was left as a thin strip. The step being
+            // looked at is scrolled fully into view.
+            ScrollViewReader { proxy in
+            List {
+                // Newest step on top.
+                ForEach(Array(document.history.enumerated()).reversed(), id: \.element.id) { index, step in
+                    Button {
+                        look(at: index)
+                    } label: {
+                        stepLabel(step)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .listRowBackground(index == document.cursor ? Color.accentColor.opacity(0.18) : Color.clear)
+                    .accessibilityLabel("History step \(step.title)")
+                    .accessibilityValue(index == document.cursor ? "showing" : "")
+                    .accessibilityAddTraits(index == document.cursor ? .isSelected : [])
+                    .contextMenu { stepActions(index, step) }
+                    .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                        if index > 0 && index != document.cursor {
+                            Button("Delete Step", role: .destructive) { confirmDelete = index }
+                        }
+                        Button("Restore") {
+                            document.restore(from: index, undoManager: undoManager)
+                            editor.status = "Restored “\(step.title)” as a new step"
+                        }
+                        .tint(.accentColor)
+                    }
+                    .id(step.id)
+                }
+            }
+            .onChange(of: document.cursor) {
+                guard document.history.indices.contains(document.cursor) else { return }
+                let id = document.history[document.cursor].id
+                DispatchQueue.main.async {
+                    withAnimation { proxy.scrollTo(id, anchor: .center) }
+                }
+            }
+            }
+            #else
             List(selection: showing) {
                 // Newest step on top.
                 ForEach(Array(document.history.enumerated()).reversed(), id: \.element.id) { index, step in
-                    HStack {
-                        Text(step.title).lineLimit(1)
-                        Spacer(minLength: 4)
-                        Text(step.date, style: .time).foregroundStyle(.primary).font(.callout)
-                    }
-                    .frame(minHeight: 44)
+                    stepLabel(step)
                     .tag(step.id)
                     .accessibilityElement(children: .combine)
                     .accessibilityLabel("History step \(step.title)")
                     .accessibilityValue(index == document.cursor ? "showing" : "")
-                    .contextMenu {
-                        Button("Restore from This Step") {
-                            document.restore(from: index, undoManager: undoManager)
-                            editor.status = "Restored “\(step.title)” as a new step"
-                        }
-                        if index > 0 && index != document.cursor {
-                            Button("Delete This Step", role: .destructive) { confirmDelete = index }
-                        }
-                    }
+                    .contextMenu { stepActions(index, step) }
                 }
             }
+            #endif
+            // REM: 2026-12-22 iPhone History: the old footer stacked Optimize and Purge vertically
+            // on narrow screens (ViewThatFits), which squeezed the steps list to zero height. One
+            // compact row under the list, so the steps always get the height.
+            Divider()
             ViewThatFits(in: .horizontal) {
-                HStack(spacing: 12) {
-                    if document.isLookingBack {
-                        Button("Keep This Step") { confirmKeep = true }
-                            .frame(minHeight: 44)
-                            .foregroundStyle(.primary)
-                            .help("Keep the picture as it is here and delete the newer steps")
-                    }
-                    Spacer(minLength: 0)
-                    Button { editor.optimize(document, undoManager: undoManager) } label: {
-                        Text("Optimize History").foregroundStyle(Color.primary).padding(.horizontal, 12).padding(.vertical, 6).frame(minHeight: 44).background(Color.primary.opacity(0.07), in: Capsule())
-                    }
-                        .foregroundStyle(.primary)
-                        .help("Shrink History without losing a step")
-                    Button { editor.askPurge = true } label: {
-                        Text("Purge History…").foregroundStyle(document.history.count < 2 ? Color.secondary : Color.primary).padding(.horizontal, 12).padding(.vertical, 6).frame(minHeight: 44).background(Color.primary.opacity(0.07), in: Capsule())
-                    }
-                    .disabled(document.history.count < 2)
-                        .foregroundStyle(document.history.count < 2 ? .secondary : .primary)
-                        .help("Keep the picture and erase the steps")
-                }
-                VStack(alignment: .leading, spacing: 4) {
-                    if document.isLookingBack {
-                        Button("Keep This Step") { confirmKeep = true }
-                            .frame(minHeight: 44)
-                            .foregroundStyle(.primary)
-                            .help("Keep the picture as it is here and delete the newer steps")
-                    }
-                    Button { editor.optimize(document, undoManager: undoManager) } label: {
-                        Text("Optimize History").foregroundStyle(Color.primary).padding(.horizontal, 12).padding(.vertical, 6).frame(minHeight: 44).background(Color.primary.opacity(0.07), in: Capsule())
-                    }
-                        .foregroundStyle(.primary)
-                        .help("Shrink History without losing a step")
-                    Button { editor.askPurge = true } label: {
-                        Text("Purge History…").foregroundStyle(document.history.count < 2 ? Color.secondary : Color.primary).padding(.horizontal, 12).padding(.vertical, 6).frame(minHeight: 44).background(Color.primary.opacity(0.07), in: Capsule())
-                    }
-                    .disabled(document.history.count < 2)
-                        .foregroundStyle(document.history.count < 2 ? .secondary : .primary)
-                        .help("Keep the picture and erase the steps")
-                }
+                historyActions(stacked: false)
+                historyActions(stacked: true)
             }
-            .buttonStyle(.borderless)
-            .padding(.horizontal, 12)
-            .padding(.vertical, 4)
         }
         .confirmationDialog("Delete the \(document.history.count - 1 - document.cursor) newer steps?",
                             isPresented: $confirmKeep, titleVisibility: .visible) {
@@ -410,6 +415,77 @@ struct HistoryPanel: View {
                 editor.status = "Deleted a History step"
                 confirmDelete = nil
             }
+        }
+    }
+
+    /// Keep (while looking back), Optimize and Purge in one compact row; at Accessibility text
+    /// sizes, when one row cannot hold the full names, Keep moves to a line above them.
+    @ViewBuilder private func historyActions(stacked: Bool) -> some View {
+        let keep = Button("Keep") { confirmKeep = true }
+            .frame(minHeight: 44)
+            .foregroundStyle(.primary)
+            .accessibilityLabel("Keep This Step")
+            .help("Keep the picture as it is here and delete the newer steps")
+        let optimize = Button("Optimize") { editor.optimize(document, undoManager: undoManager) }
+            .frame(minHeight: 44)
+            .foregroundStyle(.primary)
+            .accessibilityLabel("Optimize History")
+            .help("Shrink History without losing a step")
+        let purge = Button("Purge") { editor.askPurge = true }
+            .frame(minHeight: 44)
+            .disabled(document.history.count < 2)
+            .foregroundStyle(document.history.count < 2 ? .secondary : .primary)
+            .accessibilityLabel("Purge History")
+            .help("Keep the picture and erase the steps")
+        Group {
+            if stacked {
+                VStack(alignment: .leading, spacing: 0) {
+                    if document.isLookingBack { keep }
+                    HStack(spacing: 16) {
+                        Spacer(minLength: 0)
+                        optimize
+                        purge
+                    }
+                }
+            } else {
+                HStack(spacing: 16) {
+                    if document.isLookingBack { keep }
+                    Spacer(minLength: 0)
+                    optimize
+                    purge
+                }
+            }
+        }
+        .buttonStyle(.borderless)
+        .lineLimit(1)
+        .fixedSize(horizontal: !stacked, vertical: false)
+        .padding(.horizontal, 16)
+        .padding(.vertical, 2)
+    }
+
+    private func stepLabel(_ step: HistoryStep) -> some View {
+        HStack {
+            Text(step.title).lineLimit(2)
+            Spacer(minLength: 4)
+            Text(step.date, style: .time).foregroundStyle(.primary).font(.callout)
+        }
+        .frame(minHeight: 44)
+    }
+
+    private func look(at index: Int) {
+        guard index != document.cursor else { return }
+        document.look(at: index, undoManager: undoManager)
+        editor.status = index == document.history.count - 1
+            ? "Back to the newest step" : "Looking at “\(document.history[index].title)”"
+    }
+
+    @ViewBuilder private func stepActions(_ index: Int, _ step: HistoryStep) -> some View {
+        Button("Restore from This Step") {
+            document.restore(from: index, undoManager: undoManager)
+            editor.status = "Restored “\(step.title)” as a new step"
+        }
+        if index > 0 && index != document.cursor {
+            Button("Delete This Step", role: .destructive) { confirmDelete = index }
         }
     }
 }

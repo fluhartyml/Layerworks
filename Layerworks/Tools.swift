@@ -460,7 +460,10 @@ struct CanvasToolView: View {
                 Text("ppi").foregroundStyle(.primary)
                 InfoTip(text: "Pixels per inch when the picture is printed. 300 is standard for print — set it first, because print sizes are worked out from it.")
             }
-        } header: { Text("Resolution").foregroundStyle(.primary) }
+        } header: {
+            // The row already ends in "ppi"; no repeated "Resolution" heading (VoiceOver keeps it).
+            EmptyView()
+        }
 
         Section {
             Group {

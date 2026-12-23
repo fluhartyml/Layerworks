@@ -170,7 +170,8 @@ struct ContentView: View {
                         // under it when tall and narrow) so a placement change never rebuilds the
                         // tool settings and drops a text field's keyboard focus.
                         let beside = isDuo && !inspectorInWindow
-                        InspectorColumn(document: document, editor: editor, showsNames: !namesInSubtitle)
+                        InspectorColumn(document: document, editor: editor, showsNames: !namesInSubtitle,
+                                        alternates: inspectorInWindow && !beside)
                             .frame(width: beside ? 300 : nil)
                             .frame(maxWidth: beside ? 300 : (layoutCompactHeight ? 320 : .infinity), maxHeight: .infinity)
                     }
@@ -348,6 +349,18 @@ struct ContentView: View {
                 editor.selectedLayer = layers.last { $0.role == .content && $0.isVisible }?.id ?? layers.last?.id
             }
         }
+        // REM: 2026-12-22 macOS shakedown — looking at an earlier History step says
+        // "Looking at …" in the window subtitle, but Undo / Redo (⌘Z / ⇧⌘Z) move the History
+        // cursor without going through the History list, so the subtitle stayed stuck on
+        // "Looking at “Original”". Whenever the cursor moves while the subtitle is one of those
+        // History-look messages, it is rewritten for the step now on screen.
+        .onChange(of: document.cursor) { _, cursor in
+            let s = editor.status
+            guard s == "Back to the newest step" || (s.hasPrefix("Looking at “") && s.hasSuffix("”")),
+                  document.history.indices.contains(cursor) else { return }
+            editor.status = cursor == document.history.count - 1
+                ? "Back to the newest step" : "Looking at “\(document.history[cursor].title)”"
+        }
         .confirmationDialog("Purge History?", isPresented: $editor.askPurge, titleVisibility: .visible) {
             Button("Purge History", role: .destructive) {
                 document.purgeHistory(undoManager: undoManager)
@@ -467,6 +480,18 @@ struct InspectorColumn: View {
     @ObservedObject var document: LayerworksDocument
     @ObservedObject var editor: EditorState
     var showsNames = true
+    /// REM: 2026-12-22 (Michael, folded Duo portrait): "does apple usually let you touch one and it
+    /// alternates taking the whole sheet?" When the inspector sits UNDER the canvas, Tool, Layers and
+    /// History were stacked in halves, which clipped the tool settings at the top and left half a
+    /// layer row at the bottom. There, one segmented control lets Tool, Layers and History take
+    /// turns owning the whole space. The side column (Duo / phone sideways) and the iPad / Mac
+    /// inspector column keep the stacked split.
+    var alternates = false
+    @State private var shownPanel = InspectorPanel.tool
+
+    enum InspectorPanel: String, CaseIterable {
+        case tool = "Tool", layers = "Layers", history = "History"
+    }
 
     var body: some View {
     // The tool's settings over Layers / History. On the Mac, Apple's split view lets the
@@ -479,9 +504,43 @@ struct InspectorColumn: View {
         LayersAndHistory(document: document, editor: editor)
             .frame(minHeight: 180, idealHeight: 260)
     }
-    #else
+    #elseif os(iOS)
+    if alternates {
+        VStack(spacing: 0) {
+            Picker("Inspector", selection: $shownPanel) {
+                ForEach(InspectorPanel.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+            .padding(.horizontal, 12)
+            .padding(.vertical, 8)
+            .accessibilityIdentifier("Inspector panel")
+            Divider()
+            switch shownPanel {
+            case .tool:
+                ToolInspector(document: document, editor: editor, showsNames: showsNames)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            case .layers:
+                LayersPanel(document: document, editor: editor)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            case .history:
+                HistoryPanel(document: document, editor: editor)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+        }
+    } else {
     // Tool settings and Layers / History share the height evenly; neither can be squeezed
     // out (the Duo layout check, 2026-12-01, found the tool settings at zero height).
+    VStack(spacing: 0) {
+        ToolInspector(document: document, editor: editor, showsNames: showsNames)
+            .frame(minHeight: 110, maxHeight: .infinity)
+        Divider()
+        LayersAndHistory(document: document, editor: editor)
+            .frame(minHeight: 110, maxHeight: .infinity)
+    }
+    }
+    #else
+    // Tool settings and Layers / History share the height evenly; neither can be squeezed
     VStack(spacing: 0) {
         ToolInspector(document: document, editor: editor, showsNames: showsNames)
             .frame(minHeight: 110, maxHeight: .infinity)
