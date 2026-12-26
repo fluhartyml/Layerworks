@@ -186,6 +186,9 @@ struct ContentView: View {
         // REM: his 12-02 13:58 "two book spines": on the upright iPhone the tool and layer names sit
         // in Apple's navigation subtitle, not in two rows above Layers / History.
         .iosNavigationSubtitle(namesInSubtitle ? phoneSubtitle : "")
+        // Keep Apple's native DocumentGroup navigation bar (Back, Share, Zoom) visible on iOS.
+        // Canvas Focus does not hide the navigation bar, so this stays visible in Focus Mode too.
+        .toolbar(.visible, for: .navigationBar)
         #else
         .navigationSubtitle(editor.status)
         #endif
